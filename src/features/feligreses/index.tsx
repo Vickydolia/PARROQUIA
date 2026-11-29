@@ -31,46 +31,125 @@ type FeligresesProps = {
   onOpenCertificate: (kind: string) => void;
 };
 
+const getCurrentDateTime = () => {
+  const now = new Date();
+
+  const date = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+
+  const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:${String(now.getSeconds()).padStart(2, "0")}`;
+
+  return `${date} ${time}`;
+};
 const parishioners = [
   {
     id: "001",
-    name: "María Fernanda Martínez López",
+    registrationDate: getCurrentDateTime(),
+    names: "María Fernanda",
+    lastNames: "Martínez López",
     dni: "0201-1992-00418",
-    birth: "14/08/1992",
+    birth: "1992-08-14",
+    civilStatus: "",
+    sex: "",
     status: "Activo",
+    phone: "",
+    emergencyPhone: "",
     address: "Barrio El Centro, Trujillo, Colón",
+    origin: "",
+    observations: "",
+    sacraments: {
+      bautismo: { registered: false, date: "" },
+      primeraComunion: { registered: false, date: "" },
+      confirmacion: { registered: false, date: "" },
+      matrimonio: { registered: false, date: "" },
+    },
   },
   {
     id: "002",
-    name: "José Antonio Rivera García",
+    registrationDate: getCurrentDateTime(),
+    names: "José Antonio",
+    lastNames: "Rivera García",
     dni: "0201-1987-01235",
-    birth: "22/02/1987",
+    birth: "1987-02-22",
+    civilStatus: "",
+    sex: "",
     status: "Activo",
+    phone: "",
+    emergencyPhone: "",
     address: "Barrio Cristales, Trujillo, Colón",
+    origin: "",
+    observations: "",
+    sacraments: {
+      bautismo: { registered: false, date: "" },
+      primeraComunion: { registered: false, date: "" },
+      confirmacion: { registered: false, date: "" },
+      matrimonio: { registered: false, date: "" },
+    },
   },
   {
     id: "003",
-    name: "Ana Lucía Mejía Flores",
+    registrationDate: getCurrentDateTime(),
+    names: "Ana Lucía",
+    lastNames: "Mejía Flores",
     dni: "0207-2001-00352",
-    birth: "06/11/2001",
+    birth: "2001-11-06",
+    civilStatus: "",
+    sex: "",
     status: "Activo",
+    phone: "",
+    emergencyPhone: "",
     address: "Santa Fe, Colón",
+    origin: "",
+    observations: "",
+    sacraments: {
+      bautismo: { registered: false, date: "" },
+      primeraComunion: { registered: false, date: "" },
+      confirmacion: { registered: false, date: "" },
+      matrimonio: { registered: false, date: "" },
+    },
   },
   {
     id: "004",
-    name: "Carlos Enrique Pineda Reyes",
+    registrationDate: getCurrentDateTime(),
+    names: "Carlos Enrique",
+    lastNames: "Pineda Reyes",
     dni: "0201-1979-00873",
-    birth: "30/05/1979",
+    birth: "1979-05-30",
+    civilStatus: "",
+    sex: "",
     status: "Inactivo",
+    phone: "",
+    emergencyPhone: "",
     address: "Barrio San Martín, Trujillo, Colón",
+    origin: "",
+    observations: "",
+    sacraments: {
+      bautismo: { registered: false, date: "" },
+      primeraComunion: { registered: false, date: "" },
+      confirmacion: { registered: false, date: "" },
+      matrimonio: { registered: false, date: "" },
+    },
   },
   {
     id: "005",
-    name: "Sofía Isabel Hernández Cruz",
+    registrationDate: getCurrentDateTime(),
+    names: "Sofía Isabel",
+    lastNames: "Hernández Cruz",
     dni: "0204-1998-00196",
-    birth: "19/09/1998",
+    birth: "1998-09-19",
+    civilStatus: "",
+    sex: "",
     status: "Activo",
+    phone: "",
+    emergencyPhone: "",
     address: "Santa Rosa de Aguán, Colón",
+    origin: "",
+    observations: "",
+    sacraments: {
+      bautismo: { registered: false, date: "" },
+      primeraComunion: { registered: false, date: "" },
+      confirmacion: { registered: false, date: "" },
+      matrimonio: { registered: false, date: "" },
+    },
   },
 ];
 
@@ -81,6 +160,7 @@ const fields = [
   { label: "Fecha de nacimiento", name: "birth", type: "date" },
   { label: "Estado civil", name: "civilStatus", placeholder: "Soltera" },
   { label: "Sexo", name: "sex", placeholder: "Femenino" },
+  { label: "Estado", name: "status", placeholder: "Activo" },
   { label: "Teléfono", name: "phone", placeholder: "9954-1287" },
   { label: "Teléfono de emergencia", name: "emergencyPhone", placeholder: "9721-4068" },
   { label: "Dirección", name: "address", placeholder: "Barrio El Centro, Trujillo" },
@@ -115,7 +195,13 @@ function ModuleBar({
   );
 }
 
-function ParishionerHeader({ onEdit }: { onEdit: () => void }) {
+function ParishionerHeader({
+  onEdit,
+  person,
+}: {
+  onEdit: () => void;
+  person: (typeof parishioners)[number];
+}) {
   return (
     <article className="mb-5 rounded-[24px] border border-[#C6D4DF] bg-white/70 px-5 py-5 shadow-sm">
       <div className="flex flex-col gap-5 lg:flex-row lg:items-center">
@@ -124,7 +210,7 @@ function ParishionerHeader({ onEdit }: { onEdit: () => void }) {
             <CircleUserRound size={75} strokeWidth={1.5} />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-[#002B5C]">María Fernanda</h2>
+            <h2 className="text-xl font-bold text-[#002B5C]">{person.names} {person.lastNames}</h2>
             <span className="mt-1 inline-block rounded-full bg-[#9AF284] px-3 py-1 text-[10px] font-bold text-[#246A2B]">
               Feligrés activo
             </span>
@@ -135,21 +221,21 @@ function ParishionerHeader({ onEdit }: { onEdit: () => void }) {
             <IdCard size={31} className="text-black" strokeWidth={1.5} />
             <div>
               <strong className="block text-[13px] text-[#002B5C]">DNI</strong>
-              <span className="text-[12px] text-slate-600">0201-1992-00418</span>
+              <span className="text-[12px] text-slate-600">{person.dni}</span>
             </div>
           </div>
           <div className="flex items-center gap-3 border-[#91AAB9] sm:border-r">
             <CalendarDays size={30} className="text-black" strokeWidth={1.5} />
             <div>
               <strong className="block text-[13px] text-[#002B5C]">Fecha de nacimiento</strong>
-              <span className="text-[12px] text-slate-600">14/08/1992</span>
+              <span className="text-[12px] text-slate-600">{person.birth}</span>
             </div>
           </div>
           <div className="flex items-center gap-3">
             <MapPin size={31} className="text-black" strokeWidth={1.5} />
             <div>
               <strong className="block text-[13px] text-[#002B5C]">Dirección</strong>
-              <span className="text-[12px] text-slate-600">Barrio El Centro, Trujillo</span>
+              <span className="text-[12px] text-slate-600">{person.address}</span>
             </div>
           </div>
         </div>
@@ -167,17 +253,26 @@ function ParishionerHeader({ onEdit }: { onEdit: () => void }) {
   );
 }
 
-function ListView({ onNavigate, onDelete }: Pick<FeligresesProps, "onNavigate" | "onDelete">) {
+function ListView({
+  onNavigate,
+  onDelete,
+  people,
+  onSelectPerson,
+}: Pick<FeligresesProps, "onNavigate" | "onDelete"> & {
+  people: typeof parishioners;
+  onSelectPerson: (person: (typeof parishioners)[number]) => void;
+}) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("dni");
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return parishioners;
-    return parishioners.filter((person) => {
+    if (!needle) return people;
+    return people.filter((person) => {
       if (filter === "dni") return person.dni.includes(needle);
-      const [first, ...rest] = person.name.toLowerCase().split(" ");
-      if (filter === "nombre") return first.includes(needle);
-      return rest.join(" ").includes(needle);
+      if (filter === "nombre") {
+  return person.names.toLowerCase().includes(needle);
+}
+return person.lastNames.toLowerCase().includes(needle);
     });
   }, [filter, query]);
 
@@ -282,7 +377,7 @@ function ListView({ onNavigate, onDelete }: Pick<FeligresesProps, "onNavigate" |
                   className="border-b border-[#9EC4E2] text-slate-600 hover:bg-[#EEF6FC]"
                 >
                   <td className="px-4 py-3 text-center">{person.id}</td>
-                  <td className="px-4 py-3 font-semibold text-[#002B5C]">{person.name}</td>
+                  <td className="px-4 py-3 font-semibold text-[#002B5C]">{person.names} {person.lastNames}</td>
                   <td className="px-4 py-3 text-center">{person.dni}</td>
                   <td className="px-4 py-3 text-center">{person.birth}</td>
                   <td className="px-4 py-3 text-center">
@@ -300,23 +395,29 @@ function ListView({ onNavigate, onDelete }: Pick<FeligresesProps, "onNavigate" |
                     <div className="flex justify-center gap-2">
                       <button
                         type="button"
-                        aria-label={`Ver perfil de ${person.name}`}
-                        onClick={() => onNavigate("feligreses-profile")}
+                        aria-label={`Ver perfil de ${person.names} ${person.lastNames}`}
+                        onClick={() => {
+  onSelectPerson(person);
+  onNavigate("feligreses-profile");
+}}
                         className="flex size-7 items-center justify-center rounded-full bg-[#0F5CA9] text-white"
                       >
                         <Eye size={15} />
                       </button>
                       <button
                         type="button"
-                        aria-label={`Editar ${person.name}`}
-                        onClick={() => onNavigate("feligreses-edit")}
+                        aria-label={`Editar ${person.names} ${person.lastNames}`}
+                        onClick={() => {
+  onSelectPerson(person);
+  onNavigate("feligreses-edit");
+}}
                         className="flex size-7 items-center justify-center rounded-full bg-[#F4CF2F] text-[#002B5C]"
                       >
                         <Pencil size={14} />
                       </button>
                       <button
                         type="button"
-                        aria-label={`Eliminar ${person.name}`}
+                        aria-label={`Eliminar ${person.names} ${person.lastNames}`}
                         onClick={onDelete}
                         className="flex size-7 items-center justify-center rounded-full bg-[#CF3D32] text-white"
                       >
@@ -353,37 +454,42 @@ function ListView({ onNavigate, onDelete }: Pick<FeligresesProps, "onNavigate" |
 function HistoryTab({
   onNavigate,
   onOpenCertificate,
-}: Pick<FeligresesProps, "onNavigate" | "onOpenCertificate">) {
-  const sacraments = [
+  person,
+}: Pick<FeligresesProps, "onNavigate" | "onOpenCertificate"> & {
+  person: (typeof parishioners)[number];
+}) {
+  const sacramentDefinitions = [
     {
       kind: "bautismo",
+      key: "bautismo",
       title: "Bautismo",
       icon: Baby,
-      date: "22/12/1992",
-      registered: true,
     },
     {
       kind: "primera-comunion",
+      key: "primeraComunion",
       title: "Primera comunión",
       icon: Church,
-      date: "",
-      registered: false,
     },
     {
       kind: "confirmacion",
+      key: "confirmacion",
       title: "Confirmación",
       icon: Cross,
-      date: "17/08/2008",
-      registered: true,
     },
     {
       kind: "matrimonio",
+      key: "matrimonio",
       title: "Matrimonio",
       icon: HeartHandshake,
-      date: "05/03/2016",
-      registered: true,
     },
-  ];
+  ] as const;
+
+  const sacraments = sacramentDefinitions.map((item) => ({
+    ...item,
+    date: person.sacraments[item.key].date,
+    registered: person.sacraments[item.key].registered,
+  }));
   return (
     <div>
       <h3 className="mb-5 text-[18px] font-bold text-[#002B5C]">Historial de sacramentos</h3>
@@ -437,10 +543,10 @@ function HistoryTab({
               ) : (
                 <button
                   type="button"
-                  onClick={() => onNavigate("primera-comunion")}
-                  className="mt-7 rounded-lg bg-[#0F5CA9] px-4 py-2 text-[10px] font-bold text-white"
+                  onClick={() => onNavigate(item.kind)}
+                  className="mx-auto mt-3 block rounded-lg bg-[#0F5CA9] px-4 py-2 text-[10px] font-bold text-white"
                 >
-                  Agregar primera comunión
+                  Agregar {item.title.toLowerCase()}
                 </button>
               )}
             </article>
@@ -454,7 +560,10 @@ function HistoryTab({
 function ProfileView({
   onNavigate,
   onOpenCertificate,
-}: Pick<FeligresesProps, "onNavigate" | "onOpenCertificate">) {
+  person,
+}: Pick<FeligresesProps, "onNavigate" | "onOpenCertificate"> & {
+  person: (typeof parishioners)[number];
+}) {
   const [tab, setTab] = useState<"history" | "personal" | "notes">("history");
   const tabs = [
     { key: "history", label: "Historial de sacramentos", icon: Church },
@@ -468,7 +577,10 @@ function ProfileView({
         backLabel="Volver al listado"
         onBack={() => onNavigate("feligreses-list")}
       />
-      <ParishionerHeader onEdit={() => onNavigate("feligreses-edit")} />
+      <ParishionerHeader
+  onEdit={() => onNavigate("feligreses-edit")}
+  person={person}
+/>
       <div className="flex overflow-x-auto">
         {tabs.map((item) => {
           const Icon = item.icon;
@@ -491,19 +603,28 @@ function ProfileView({
       </div>
       <article className="min-h-[315px] rounded-b-[24px] rounded-tr-[24px] border border-[#C6D4DF] bg-white/75 p-6 shadow-sm">
         {tab === "history" && (
-          <HistoryTab onNavigate={onNavigate} onOpenCertificate={onOpenCertificate} />
+          <HistoryTab
+            onNavigate={onNavigate}
+            onOpenCertificate={onOpenCertificate}
+            person={person}
+          />
         )}
         {tab === "personal" && (
           <div>
             <h3 className="mb-6 text-[18px] font-bold text-[#002B5C]">Datos personales</h3>
             <dl className="grid max-w-3xl grid-cols-1 gap-x-12 gap-y-5 sm:grid-cols-2">
               {[
-                ["Sexo", "Femenino"],
-                ["Estado civil", "Casada"],
-                ["Teléfono", "9954-1287"],
-                ["Teléfono de emergencia", "9721-4068"],
-                ["Originario", "Trujillo, Colón"],
-                ["Fecha de registro", "08/01/2021"],
+                  ["Nombres", person.names || "Sin registrar"],
+                  ["Apellidos", person.lastNames || "Sin registrar"],
+                  ["DNI", person.dni || "Sin registrar"],
+                  ["Fecha de nacimiento", person.birth || "Sin registrar"],
+                  ["Sexo", person.sex || "Sin especificar"],
+                  ["Estado civil", person.civilStatus || "Sin especificar"],
+                  ["Teléfono", person.phone || "Sin registrar"],
+                  ["Teléfono de emergencia", person.emergencyPhone || "Sin registrar"],
+                  ["Dirección", person.address || "Sin registrar"],
+                  ["Originario", person.origin || "Sin registrar"],
+                  ["Fecha de registro", person.registrationDate || "Sin registrar"],
               ].map(([label, value]) => (
                 <div key={label} className="border-b border-slate-200 pb-2">
                   <dt className="text-[11px] font-bold text-slate-500">{label}:</dt>
@@ -515,12 +636,13 @@ function ProfileView({
         )}
         {tab === "notes" && (
           <div>
-            <h3 className="mb-5 text-[18px] font-bold text-[#002B5C]">Observaciones</h3>
-            <textarea
-              defaultValue="Participa activamente en las celebraciones dominicales y en el grupo pastoral familiar."
-              className="min-h-44 w-full resize-none rounded-xl border border-[#9DB5C5] bg-white p-4 text-sm text-slate-600 outline-none focus:border-[#0F5CA9]"
-              placeholder="Escribir observaciones..."
-            />
+            <h3 className="mb-5 text-[18px] font-bold text-[#002B5C]">
+              Observaciones
+            </h3>
+
+            <div className="min-h-44 w-full rounded-xl border border-[#9DB5C5] bg-slate-50 p-4 text-sm text-slate-600">
+              {person.observations || "No hay observaciones registradas."}
+            </div>
           </div>
         )}
       </article>
@@ -532,12 +654,52 @@ function FormView({
   mode,
   onNavigate,
   onSaved,
-}: Pick<FeligresesProps, "mode" | "onNavigate" | "onSaved">) {
+  onSaveObservations,
+  onUpdatePerson,
+  person,
+}: Pick<
+  FeligresesProps,
+  "mode" | "onNavigate" | "onSaved"
+> & {
+  onSaveObservations: (comment: string) => void;
+  onUpdatePerson: (updatedPerson: (typeof parishioners)[number]) => void;
+  person: (typeof parishioners)[number] | null;
+}) {
   const editing = mode === "edit";
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    onSaved();
-  }
+
+    const formData = new FormData(event.currentTarget);
+
+   const updatedPerson = {
+      id: editing && person ? person.id : String(Date.now()),
+      registrationDate: editing && person ? person.registrationDate : getCurrentDateTime(),
+      names: String(formData.get("names") || ""),
+      lastNames: String(formData.get("lastNames") || ""),
+      dni: String(formData.get("dni") || ""),
+      birth: String(formData.get("birth") || ""),
+      civilStatus: String(formData.get("civilStatus") || ""),
+      sex: String(formData.get("sex") || ""),
+      status: String(formData.get("status") || "Activo"),
+      phone: String(formData.get("phone") || ""),
+      emergencyPhone: String(formData.get("emergencyPhone") || ""),
+      address: String(formData.get("address") || ""),
+      origin: String(formData.get("origin") || ""),
+      observations: String(formData.get("observations") || ""),
+      sacraments: editing && person
+        ? person.sacraments
+        : {
+            bautismo: { registered: false, date: "" },
+            primeraComunion: { registered: false, date: "" },
+            confirmacion: { registered: false, date: "" },
+            matrimonio: { registered: false, date: "" },
+          },
+    };
+
+  onUpdatePerson(updatedPerson);
+  onSaveObservations(updatedPerson.observations);
+  onSaved();
+}
   return (
     <div className="mx-auto max-w-[680px]">
       <div className="mb-5 flex flex-col gap-4 rounded-[22px] border border-[#C6D4DF] bg-white/80 p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -572,18 +734,96 @@ function FormView({
       >
         <h2 className="mb-6 text-[16px] font-bold text-[#0F5CA9]">Datos personales</h2>
         <div className="grid grid-cols-1 gap-x-7 gap-y-5 sm:grid-cols-2">
+          
           {fields.map((field) => (
             <label key={field.name} className="text-[11px] font-bold text-[#002B5C]">
               {field.label}
-              <input
-                type={field.type ?? "text"}
-                name={field.name}
-                defaultValue={editing && field.name !== "birth" ? field.placeholder : undefined}
-                className="mt-2 h-9 w-full rounded-md border border-[#8DABB9] bg-white px-3 text-[12px] font-normal text-slate-700 outline-none focus:border-[#0F5CA9] focus:ring-2 focus:ring-[#4FA3E3]/20"
-              />
+
+              {field.name === "civilStatus" ||
+              field.name === "sex" ||
+              field.name === "status" ? (
+                <select
+                  name={field.name}
+                  defaultValue={
+  editing && person
+    ? (person[field.name as keyof typeof person] as string) || (
+        field.name === "status" ? "Activo" : "--- Sin especificar ---"
+      )
+    : field.name === "status" ? "Activo" : "--- Sin especificar ---"
+}
+                  className="mt-2 h-9 w-full rounded-md border border-[#8DABB9] bg-white px-3 text-[12px] font-normal text-slate-700 outline-none focus:border-[#0F5CA9] focus:ring-2 focus:ring-[#4FA3E3]/20"
+                >
+                  {(field.name === "civilStatus"
+                    ? ["--- Sin especificar ---", "Soltero", "Casado", "Viudo", "Divorciado"]
+                    : field.name === "sex"
+                      ? ["--- Sin especificar ---", "Hombre", "Mujer"]
+                      : ["Activo", "Inactivo"]
+                  ).map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type={field.type ?? "text"}
+                  name={field.name}
+                  inputMode={
+                    ["dni", "phone", "emergencyPhone"].includes(field.name)
+                      ? "numeric"
+                      : "text"
+                  }
+                  onInput={(event) => {
+                    if (field.name === "dni") {
+                      const numbers = event.currentTarget.value.replace(/\D/g, "").slice(0, 13);
+
+                      event.currentTarget.value =
+                        numbers.length > 4
+                          ? numbers.slice(0, 4) + "-" + numbers.slice(4, 8) +
+                            (numbers.length > 8 ? "-" + numbers.slice(8) : "")
+                          : numbers;
+                    }
+
+                    if (["phone", "emergencyPhone"].includes(field.name)) {
+                      event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "");
+                    }
+
+                    if (["names", "lastNames", "origin"].includes(field.name)) {
+                      event.currentTarget.value = event.currentTarget.value.replace(
+                        /[^a-zA-ZáéíóúÁÉÍÓÚüÜñÑ\s]/g,
+                        ""
+                      );
+                    }
+                  }}
+                  defaultValue={
+  editing && person
+    ? (person[field.name as keyof typeof person] as string) ?? ""
+    : undefined
+}
+                  className="mt-2 h-9 w-full rounded-md border border-[#8DABB9] bg-white px-3 text-[12px] font-normal text-slate-700 outline-none focus:border-[#0F5CA9] focus:ring-2 focus:ring-[#4FA3E3]/20"
+                />
+              )}
             </label>
           ))}
+
         </div>
+        <br></br>
+        <label className="block text-[11px] font-bold text-[#002B5C]">
+          Observaciones
+          <textarea
+            name="observations"
+            rows={3}
+            defaultValue={editing && person ? person.observations : ""}
+            onInput={(event) => {
+              event.currentTarget.value = event.currentTarget.value.replace(
+                /[^a-zA-ZáéíóúÁÉÍÓÚüÜñÑ0-9\s.,;:¿?¡!()'-]/g,
+                ""
+              );
+            }}
+            placeholder="Escriba alguna observación sobre el feligrés..."
+            className="mt-2 w-full rounded-md border border-[#8DABB9] bg-white px-3 py-2 text-[12px] font-normal text-slate-700 outline-none focus:border-[#0F5CA9] focus:ring-2 focus:ring-[#4FA3E3]/20"
+          />
+        </label>
         <div className="mt-8 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <button
             type="button"
@@ -605,14 +845,48 @@ function FormView({
 }
 
 function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: FeligresesProps) {
+  const [parishionerData, setParishionerData] = useState(parishioners);
+  const [observations, setObservations] = useState("");
+  const [selectedPerson, setSelectedPerson] = useState<(typeof parishioners)[number] | null>(null);
+  const handleSavePerson = (updatedPerson: (typeof parishioners)[number]) => {
+    if (mode === "edit") {
+      setParishionerData((current) =>
+        current.map((person) =>
+          person.id === updatedPerson.id ? updatedPerson : person
+        )
+      );
+    } else {
+      setParishionerData((current) => [...current, updatedPerson]);
+    }
+
+    setSelectedPerson(updatedPerson);
+  };
   return (
     <section className="mx-auto w-full max-w-[1180px] px-4 py-7 sm:px-7">
-      {mode === "list" && <ListView onNavigate={onNavigate} onDelete={onDelete} />}
+      {mode === "list" && (
+        <ListView
+          onNavigate={onNavigate}
+          onDelete={onDelete}
+          people={parishionerData}
+          onSelectPerson={setSelectedPerson}
+        />
+      )}
       {mode === "profile" && (
-        <ProfileView onNavigate={onNavigate} onOpenCertificate={onOpenCertificate} />
+        <ProfileView
+  onNavigate={onNavigate}
+  onOpenCertificate={onOpenCertificate}
+  person={selectedPerson ?? parishionerData[0]}
+/>
       )}
       {(mode === "edit" || mode === "new") && (
-        <FormView mode={mode} onNavigate={onNavigate} onSaved={onSaved} />
+        <FormView
+          mode={mode}
+          onNavigate={onNavigate}
+          onSaved={onSaved}
+          onSaveObservations={setObservations}
+          onUpdatePerson={handleSavePerson}
+          person={mode === "edit" ? selectedPerson : null}
+        />
       )}
     </section>
   );

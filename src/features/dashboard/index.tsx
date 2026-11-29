@@ -97,7 +97,7 @@ function Dashboard({ onNavigate }: DashboardProps) {
                     : "border-white/30 text-white"
                 }`}
               >
-                Ver detalles <span aria-hidden="true">→</span>
+                Registrar detalles <span aria-hidden="true">→</span>
               </button>
             </article>
           );

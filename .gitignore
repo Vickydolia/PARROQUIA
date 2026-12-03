@@ -22,3 +22,5 @@ vite.config.*.timestamp-*
 /.opencode-skills/
 
 backend/.env
+!backend/.env.example
+backend/node_modules/

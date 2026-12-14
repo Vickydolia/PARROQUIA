@@ -21,8 +21,6 @@ const schemaPath = fileURLToPath(new URL("../esquema-base-datos.sql", import.met
 const expectedTables = [
   "parroquias",
   "usuarios",
-  "google_calendar_accounts",
-  "google_calendar_sessions",
   "feligreses",
   "registros_sacramentales",
   "participantes_sacramentos",

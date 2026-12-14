@@ -28,13 +28,6 @@ En **Environment**, configura:
 - `DATABASE_URL`: usa la **Internal Database URL** de la base PostgreSQL de Render. Mantén esta variable únicamente en el servicio backend.
 - `FRONTEND_ORIGINS`: origen completo del sitio frontend publicado, por ejemplo `https://tu-sitio.onrender.com`. Para más de un origen, sepáralos con comas.
 - `PORT`: Render lo asigna automáticamente; no es necesario definirlo manualmente. Localmente el valor predeterminado es `3000`.
-- Para habilitar **Agenda**, crea credenciales OAuth 2.0 de tipo aplicación web en Google Cloud, habilita Google Calendar API y configura:
-  - `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET`: credenciales privadas de OAuth; no las pongas en el frontend ni en Git.
-  - `GOOGLE_REDIRECT_URI`: URI de retorno exacto, por ejemplo `https://tu-backend.onrender.com/google-calendar/callback`. Debe registrarse como URI autorizado en Google Cloud.
-  - `FRONTEND_URL`: origen del sitio publicado, por ejemplo `https://tu-sitio.onrender.com`.
-  - `GOOGLE_TOKEN_ENCRYPTION_KEY`: clave hexadecimal aleatoria de 64 caracteres para cifrar refresh tokens. Genera una con `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` y guárdala como secreto en Render. No la cambies mientras haya cuentas conectadas.
-  - Incluye `FRONTEND_URL` en `FRONTEND_ORIGINS` para permitir las solicitudes de Agenda con cookies seguras.
-- Antes de usar Agenda, aplica una vez `../database/migrations/20261214_google_calendar.sql` en la base de producción. En el consentimiento OAuth, las cuentas externas de prueba deben estar agregadas como usuarios de prueba hasta que la aplicación esté verificada/publicada.
 
 Render proporciona `NODE_ENV=production` para el servicio. No es necesario configurarlo manualmente.
 
@@ -49,6 +42,5 @@ Render proporciona `NODE_ENV=production` para el servicio. No es necesario confi
 - `PUT /intenciones/:id`: actualiza una petición y todas las misas de su serie.
 - `DELETE /intenciones/:id`: elimina una petición y las misas asociadas.
 - `POST /sacramentos`: registra un sacramento y sus participantes en una transacción.
-- `/google-calendar/*`: permite conectar cuentas individuales, ver calendarios y gestionar eventos mediante OAuth; los refresh tokens se cifran en PostgreSQL y no se envían al navegador.
 
 El primer registro de una intención crea la parroquia `San Juan Bautista` si todavía no existe. El esquema está documentado en [../database/esquema-base-datos.sql](../database/esquema-base-datos.sql); para preparar otra base, usa los scripts de `../database/scripts/`.

@@ -11,7 +11,7 @@
 
 En **Solicitudes**, pulsa el número de un día para ver sus peticiones y editarlas o eliminarlas. El ícono de impresora de cada fecha permite imprimir las intenciones de la misa de la mañana (antes de las 12:00) o de la noche (desde las 12:00). Las peticiones sin hora requieren completarla para poder clasificarlas.
 
-En **Agenda**, conecta tu cuenta de Google para consultar tus calendarios y crear o editar eventos. La conexión es individual por cuenta Google; el backend conserva los tokens cifrados. Antes de habilitarla en Render, configura OAuth de Google y aplica la migración indicada en [backend/README.md](./backend/README.md).
+El acceso **Agenda** abre Google Calendar oficial en la misma pestaña. Para volver al sistema, usa el botón Atrás del navegador.
 
 ## Desarrollo local
 

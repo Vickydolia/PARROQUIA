@@ -1,6 +1,7 @@
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { API_URL } from "../../lib/api";
+import "./calendar.css";
 
 type IntentionKind = "novena" | "cumpleanos" | "otra";
 
@@ -27,6 +28,7 @@ type IntentionFormValues = {
 
 type EditorState =
   | { kind: "new"; date: string }
+  | { kind: "print"; date: string }
   | { kind: "detail" | "edit" | "delete"; intention: Intention }
   | null;
 
@@ -356,250 +358,372 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
     return intentions.filter((intention) => intention.fecha_programada === day);
   };
 
+  const printIntentions =
+    editor?.kind === "print"
+      ? intentions.filter((intention) => intention.fecha_programada === editor.date)
+      : [];
+
   return (
     <section className="min-h-full bg-[#f2f6fc] text-[#002B5C]">
-      <div className="flex min-h-16 items-center justify-between bg-gradient-to-r from-[#0F5CA9] to-[#002B5C] px-6 text-white shadow-sm">
-        <h1 className="text-xl font-bold sm:text-2xl">Parroquia San Juan Bautista</h1>
-        <span className="text-sm font-semibold">Peticiones de misas</span>
-      </div>
-
-      <div className="mx-auto max-w-[1420px] px-4 py-5 sm:px-7">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Mes anterior"
-              onClick={() => setMonthOffset((value) => value - 1)}
-              className="grid size-10 place-items-center rounded-full border-2 border-[#002B5C] bg-white hover:bg-slate-100"
-            >
-              <ChevronLeft size={20} />
-            </button>
-            <h2 className="min-w-48 text-center text-xl font-bold capitalize">{monthLabel}</h2>
-            <button
-              type="button"
-              aria-label="Mes siguiente"
-              onClick={() => setMonthOffset((value) => value + 1)}
-              className="grid size-10 place-items-center rounded-full border-2 border-[#002B5C] bg-white hover:bg-slate-100"
-            >
-              <ChevronRight size={20} />
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              setEditor({
-                kind: "new",
-                date:
-                  visibleMonth.getMonth() === new Date().getMonth() &&
-                  visibleMonth.getFullYear() === new Date().getFullYear()
-                    ? toDateInputValue(new Date())
-                    : toDateInputValue(visibleMonth),
-              })
-            }
-            className="inline-flex items-center gap-2 rounded-full bg-[#DCA123] px-5 py-3 text-sm font-bold text-[#002B5C] shadow-sm hover:bg-[#FEEB75]"
-          >
-            <Plus size={18} /> Nueva petición
-          </button>
+      <div className="calendar-screen">
+        <div className="flex min-h-16 items-center justify-between bg-gradient-to-r from-[#0F5CA9] to-[#002B5C] px-6 text-white shadow-sm">
+          <h1 className="text-xl font-bold sm:text-2xl">Parroquia San Juan Bautista</h1>
+          <span className="text-sm font-semibold">Peticiones de misas</span>
         </div>
 
-        {loadError && (
-          <div
-            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-            role="alert"
-          >
-            <span>{loadError}</span>
+        <div className="mx-auto max-w-[1420px] px-4 py-5 sm:px-7">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                aria-label="Mes anterior"
+                onClick={() => setMonthOffset((value) => value - 1)}
+                className="grid size-10 place-items-center rounded-full border-2 border-[#002B5C] bg-white hover:bg-slate-100"
+              >
+                <ChevronLeft size={20} />
+              </button>
+              <h2 className="min-w-48 text-center text-xl font-bold capitalize">{monthLabel}</h2>
+              <button
+                type="button"
+                aria-label="Mes siguiente"
+                onClick={() => setMonthOffset((value) => value + 1)}
+                className="grid size-10 place-items-center rounded-full border-2 border-[#002B5C] bg-white hover:bg-slate-100"
+              >
+                <ChevronRight size={20} />
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => setReloadKey((value) => value + 1)}
-              className="font-bold underline"
+              onClick={() =>
+                setEditor({
+                  kind: "new",
+                  date:
+                    visibleMonth.getMonth() === new Date().getMonth() &&
+                    visibleMonth.getFullYear() === new Date().getFullYear()
+                      ? toDateInputValue(new Date())
+                      : toDateInputValue(visibleMonth),
+                })
+              }
+              className="inline-flex items-center gap-2 rounded-full bg-[#DCA123] px-5 py-3 text-sm font-bold text-[#002B5C] shadow-sm hover:bg-[#FEEB75]"
             >
-              Reintentar
+              <Plus size={18} /> Nueva petición
             </button>
           </div>
-        )}
 
-        <div className="overflow-x-auto rounded-xl border border-[#aab9c9] bg-white shadow-sm">
-          <div className="min-w-[860px]">
-            <div className="grid grid-cols-7 bg-[#e8eef6]">
-              {dayNames.map((name) => (
-                <div
-                  key={name}
-                  className="border-r border-[#aab9c9] px-3 py-2 text-center text-sm font-bold text-[#0F5CA9] last:border-0"
-                >
-                  {name}
-                </div>
-              ))}
+          {loadError && (
+            <div
+              className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              role="alert"
+            >
+              <span>{loadError}</span>
+              <button
+                type="button"
+                onClick={() => setReloadKey((value) => value + 1)}
+                className="font-bold underline"
+              >
+                Reintentar
+              </button>
             </div>
-            <div className="grid grid-cols-7">
-              {calendarDays.map((date) => {
-                const currentMonth = date.getMonth() === visibleMonth.getMonth();
-                const dayIntentions = getIntentionsForDate(date);
-                return (
+          )}
+
+          <div className="overflow-x-auto rounded-xl border border-[#aab9c9] bg-white shadow-sm">
+            <div className="min-w-[860px]">
+              <div className="grid grid-cols-7 bg-[#e8eef6]">
+                {dayNames.map((name) => (
                   <div
-                    key={toDateInputValue(date)}
-                    className={`min-h-28 border-r border-t border-[#8395a9] p-1.5 last:border-r-0 ${
-                      currentMonth ? "bg-white" : "bg-slate-100 text-slate-400"
-                    }`}
+                    key={name}
+                    className="border-r border-[#aab9c9] px-3 py-2 text-center text-sm font-bold text-[#0F5CA9] last:border-0"
                   >
-                    <span
-                      className={`text-xs font-bold ${
-                        currentMonth ? "text-[#002B5C]" : "text-slate-400"
+                    {name}
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-7">
+                {calendarDays.map((date) => {
+                  const currentMonth = date.getMonth() === visibleMonth.getMonth();
+                  const dayIntentions = getIntentionsForDate(date);
+                  return (
+                    <div
+                      key={toDateInputValue(date)}
+                      className={`min-h-28 border-r border-t border-[#8395a9] p-1.5 last:border-r-0 ${
+                        currentMonth ? "bg-white" : "bg-slate-100 text-slate-400"
                       }`}
                     >
-                      {date.getDate()}
-                    </span>
-                    <div className="mt-1 space-y-1">
-                      {dayIntentions.map((intention) => (
-                        <button
-                          type="button"
-                          key={intention.intencion_id}
-                          onClick={() => setEditor({ kind: "detail", intention })}
-                          title={`${getIntentionTitle(intention)}: ${intention.motivo}`}
-                          className={`block w-full truncate rounded px-2 py-1.5 text-left text-xs font-semibold ${
-                            intention.tipo_intencion === "novena"
-                              ? "bg-[#0F5CA9] text-white hover:bg-[#002B5C]"
-                              : "bg-[#FEEB75] text-[#59420c] hover:bg-[#f5d94f]"
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={`text-xs font-bold ${
+                            currentMonth ? "text-[#002B5C]" : "text-slate-400"
                           }`}
                         >
-                          {intention.hora_misa ? `${intention.hora_misa} · ` : ""}
-                          {getIntentionTitle(intention)}
+                          {date.getDate()}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Imprimir intenciones del ${formatDate(toDateInputValue(date))}`}
+                          title="Imprimir este día"
+                          onClick={() => setEditor({ kind: "print", date: toDateInputValue(date) })}
+                          className="grid size-7 place-items-center rounded text-[#0F5CA9] hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0F5CA9]"
+                        >
+                          <Printer size={15} />
                         </button>
-                      ))}
+                      </div>
+                      <div className="mt-1 space-y-1">
+                        {dayIntentions.map((intention) => (
+                          <button
+                            type="button"
+                            key={intention.intencion_id}
+                            onClick={() => setEditor({ kind: "detail", intention })}
+                            title={`${getIntentionTitle(intention)}: ${intention.motivo}`}
+                            className={`block w-full truncate rounded px-2 py-1.5 text-left text-xs font-semibold ${
+                              intention.tipo_intencion === "novena"
+                                ? "bg-[#0F5CA9] text-white hover:bg-[#002B5C]"
+                                : "bg-[#FEEB75] text-[#59420c] hover:bg-[#f5d94f]"
+                            }`}
+                          >
+                            {intention.hora_misa ? `${intention.hora_misa} · ` : ""}
+                            {getIntentionTitle(intention)}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <div className="flex flex-wrap gap-4">
+              <span className="inline-flex items-center gap-2">
+                <span className="size-3 rounded-sm bg-[#0F5CA9]" /> Novena
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span className="size-3 rounded-sm bg-[#FEEB75]" /> Cumpleaños y otras intenciones
+              </span>
+            </div>
+            {loading && <span role="status">Cargando peticiones...</span>}
+          </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <div className="flex flex-wrap gap-4">
-            <span className="inline-flex items-center gap-2">
-              <span className="size-3 rounded-sm bg-[#0F5CA9]" /> Novena
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="size-3 rounded-sm bg-[#FEEB75]" /> Cumpleaños y otras intenciones
-            </span>
-          </div>
-          {loading && <span role="status">Cargando peticiones...</span>}
-        </div>
-      </div>
-
-      {editor?.kind === "new" && (
-        <ModalShell onClose={() => setEditor(null)}>
-          <IntentionForm
-            initialDate={editor.date}
-            onCancel={() => setEditor(null)}
-            onSubmit={saveIntention}
-          />
-        </ModalShell>
-      )}
-      {editor?.kind === "edit" && (
-        <ModalShell onClose={() => setEditor(null)}>
-          <IntentionForm
-            intention={editor.intention}
-            initialDate={editor.intention.fecha_inicio}
-            onCancel={() => setEditor({ kind: "detail", intention: editor.intention })}
-            onSubmit={saveIntention}
-          />
-        </ModalShell>
-      )}
-      {editor?.kind === "detail" && (
-        <ModalShell onClose={() => setEditor(null)}>
-          <button
-            type="button"
-            onClick={() => setEditor(null)}
-            aria-label="Cerrar detalle"
-            className="absolute right-5 top-5 grid size-8 place-items-center rounded-full bg-slate-100 text-slate-600"
-          >
-            <X size={16} />
-          </button>
-          <span className="inline-flex rounded-full bg-[#FEEB75] px-3 py-1 text-xs font-bold text-[#72520b]">
-            {getIntentionTitle(editor.intention)}
-          </span>
-          <h2 className="mt-2 font-serif text-3xl font-bold text-[#002B5C]">Petición de misa</h2>
-          <div className="mt-4 text-sm">
-            <p className="font-bold">Fecha de esta misa</p>
-            <p>{formatDate(editor.intention.fecha_programada)}</p>
-            {editor.intention.hora_misa && (
-              <>
-                <p className="mt-3 font-bold">Hora</p>
-                <p>{editor.intention.hora_misa}</p>
-              </>
-            )}
-            {editor.intention.cantidad_repeticiones > 1 && (
-              <>
-                <p className="mt-3 font-bold">Serie</p>
-                <p>
-                  Misa {editor.intention.numero_en_serie} de{" "}
-                  {editor.intention.cantidad_repeticiones}; editar o eliminar afecta toda la serie.
-                </p>
-              </>
-            )}
-            <p className="mt-4 font-bold">Motivo</p>
-            <p className="mt-1 rounded-lg bg-[#f3f6fa] p-4 text-slate-600">
-              {editor.intention.motivo}
-            </p>
-            {editor.intention.ofrecida_por && (
-              <>
-                <p className="mt-4 font-bold">Ofrecida por</p>
-                <p className="mt-1 text-slate-600">{editor.intention.ofrecida_por}</p>
-              </>
-            )}
-          </div>
-          <div className="mt-7 grid grid-cols-2 gap-3">
+        {editor?.kind === "new" && (
+          <ModalShell onClose={() => setEditor(null)}>
+            <IntentionForm
+              initialDate={editor.date}
+              onCancel={() => setEditor(null)}
+              onSubmit={saveIntention}
+            />
+          </ModalShell>
+        )}
+        {editor?.kind === "edit" && (
+          <ModalShell onClose={() => setEditor(null)}>
+            <IntentionForm
+              intention={editor.intention}
+              initialDate={editor.intention.fecha_inicio}
+              onCancel={() => setEditor({ kind: "detail", intention: editor.intention })}
+              onSubmit={saveIntention}
+            />
+          </ModalShell>
+        )}
+        {editor?.kind === "detail" && (
+          <ModalShell onClose={() => setEditor(null)}>
             <button
               type="button"
-              onClick={() => setEditor({ kind: "delete", intention: editor.intention })}
-              className="inline-flex items-center justify-center gap-2 rounded-full border border-[#9E690B] py-2.5 text-sm font-semibold text-[#9E690B]"
+              onClick={() => setEditor(null)}
+              aria-label="Cerrar detalle"
+              className="absolute right-5 top-5 grid size-8 place-items-center rounded-full bg-slate-100 text-slate-600"
             >
-              <Trash2 size={16} /> Eliminar
+              <X size={16} />
             </button>
-            <button
-              type="button"
-              onClick={() => setEditor({ kind: "edit", intention: editor.intention })}
-              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#0F5CA9] py-2.5 text-sm font-semibold text-white"
-            >
-              <Pencil size={16} /> Editar
-            </button>
-          </div>
-        </ModalShell>
-      )}
-      {editor?.kind === "delete" && (
-        <ModalShell onClose={() => setEditor(null)}>
-          <div className="text-center">
-            <span className="mx-auto grid size-16 place-items-center rounded-full bg-[#FEEB75] text-[#002B5C]">
-              <Trash2 size={29} />
+            <span className="inline-flex rounded-full bg-[#FEEB75] px-3 py-1 text-xs font-bold text-[#72520b]">
+              {getIntentionTitle(editor.intention)}
             </span>
-            <h2 className="mt-5 font-serif text-3xl font-bold text-[#002B5C]">
-              ¿Eliminar petición?
-            </h2>
-            <p className="mx-auto mt-3 max-w-sm text-sm text-slate-600">
-              {editor.intention.cantidad_repeticiones > 1
-                ? `Se eliminarán las ${editor.intention.cantidad_repeticiones} misas de esta novena.`
-                : `Se quitará del calendario la petición del ${formatDate(editor.intention.fecha_programada)}.`}
-            </p>
+            <h2 className="mt-2 font-serif text-3xl font-bold text-[#002B5C]">Petición de misa</h2>
+            <div className="mt-4 text-sm">
+              <p className="font-bold">Fecha de esta misa</p>
+              <p>{formatDate(editor.intention.fecha_programada)}</p>
+              {editor.intention.hora_misa && (
+                <>
+                  <p className="mt-3 font-bold">Hora</p>
+                  <p>{editor.intention.hora_misa}</p>
+                </>
+              )}
+              {editor.intention.cantidad_repeticiones > 1 && (
+                <>
+                  <p className="mt-3 font-bold">Serie</p>
+                  <p>
+                    Misa {editor.intention.numero_en_serie} de{" "}
+                    {editor.intention.cantidad_repeticiones}; editar o eliminar afecta toda la
+                    serie.
+                  </p>
+                </>
+              )}
+              <p className="mt-4 font-bold">Motivo</p>
+              <p className="mt-1 rounded-lg bg-[#f3f6fa] p-4 text-slate-600">
+                {editor.intention.motivo}
+              </p>
+              {editor.intention.ofrecida_por && (
+                <>
+                  <p className="mt-4 font-bold">Ofrecida por</p>
+                  <p className="mt-1 text-slate-600">{editor.intention.ofrecida_por}</p>
+                </>
+              )}
+            </div>
             <div className="mt-7 grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setEditor({ kind: "detail", intention: editor.intention })}
-                disabled={savingDelete}
-                className="rounded-full border border-[#0F5CA9] py-2.5 text-sm font-semibold text-[#0F5CA9] disabled:opacity-50"
+                onClick={() => setEditor({ kind: "delete", intention: editor.intention })}
+                className="inline-flex items-center justify-center gap-2 rounded-full border border-[#9E690B] py-2.5 text-sm font-semibold text-[#9E690B]"
+              >
+                <Trash2 size={16} /> Eliminar
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditor({ kind: "edit", intention: editor.intention })}
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#0F5CA9] py-2.5 text-sm font-semibold text-white"
+              >
+                <Pencil size={16} /> Editar
+              </button>
+            </div>
+          </ModalShell>
+        )}
+        {editor?.kind === "delete" && (
+          <ModalShell onClose={() => setEditor(null)}>
+            <div className="text-center">
+              <span className="mx-auto grid size-16 place-items-center rounded-full bg-[#FEEB75] text-[#002B5C]">
+                <Trash2 size={29} />
+              </span>
+              <h2 className="mt-5 font-serif text-3xl font-bold text-[#002B5C]">
+                ¿Eliminar petición?
+              </h2>
+              <p className="mx-auto mt-3 max-w-sm text-sm text-slate-600">
+                {editor.intention.cantidad_repeticiones > 1
+                  ? `Se eliminarán las ${editor.intention.cantidad_repeticiones} misas de esta novena.`
+                  : `Se quitará del calendario la petición del ${formatDate(editor.intention.fecha_programada)}.`}
+              </p>
+              <div className="mt-7 grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setEditor({ kind: "detail", intention: editor.intention })}
+                  disabled={savingDelete}
+                  className="rounded-full border border-[#0F5CA9] py-2.5 text-sm font-semibold text-[#0F5CA9] disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={deleteIntention}
+                  disabled={savingDelete}
+                  className="rounded-full bg-[#9E690B] py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {savingDelete ? "Eliminando..." : "Eliminar"}
+                </button>
+              </div>
+            </div>
+          </ModalShell>
+        )}
+        {editor?.kind === "print" && (
+          <ModalShell onClose={() => setEditor(null)}>
+            <button
+              type="button"
+              onClick={() => setEditor(null)}
+              aria-label="Cerrar vista de impresión"
+              className="absolute right-5 top-5 grid size-8 place-items-center rounded-full bg-slate-100 text-slate-600"
+            >
+              <X size={16} />
+            </button>
+            <h2 className="font-serif text-2xl font-bold text-[#002B5C]">
+              Imprimir intenciones del día
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">{formatDate(editor.date)}</p>
+            {loading ? (
+              <p className="mt-5 rounded-lg bg-slate-50 p-4 text-sm text-slate-600" role="status">
+                Cargando intenciones...
+              </p>
+            ) : loadError ? (
+              <p className="mt-5 rounded-lg bg-red-50 p-4 text-sm text-red-700" role="alert">
+                No se pudieron cargar las intenciones. Corrige la conexión antes de imprimir.
+              </p>
+            ) : printIntentions.length > 0 ? (
+              <ol className="mt-5 space-y-3">
+                {printIntentions.map((intention, index) => (
+                  <li
+                    key={intention.intencion_id}
+                    className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+                  >
+                    <p className="font-bold text-[#002B5C]">
+                      {index + 1}. {getIntentionTitle(intention)}
+                      {intention.hora_misa ? ` · ${intention.hora_misa}` : ""}
+                    </p>
+                    <p className="mt-1 text-slate-600">{intention.motivo}</p>
+                    {intention.ofrecida_por && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        Ofrecida por: {intention.ofrecida_por}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="mt-5 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+                No hay intenciones programadas para este día.
+              </p>
+            )}
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setEditor(null)}
+                className="rounded-full border border-[#0F5CA9] px-5 py-2.5 text-sm font-semibold text-[#0F5CA9] hover:bg-slate-50"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                onClick={deleteIntention}
-                disabled={savingDelete}
-                className="rounded-full bg-[#9E690B] py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                onClick={() => window.print()}
+                disabled={loading || Boolean(loadError)}
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#0F5CA9] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#002B5C] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {savingDelete ? "Eliminando..." : "Eliminar"}
+                <Printer size={16} /> Imprimir
               </button>
             </div>
-          </div>
-        </ModalShell>
+          </ModalShell>
+        )}
+      </div>
+      {editor?.kind === "print" && (
+        <article className="calendar-print-page">
+          <header className="calendar-print-header">
+            <h1>Parroquia San Juan Bautista</h1>
+            <p>Trujillo, Colón</p>
+          </header>
+          <h2>Intenciones para la Santa Misa</h2>
+          <p className="calendar-print-date">{formatDate(editor.date)}</p>
+          <hr />
+          {loadError ? (
+            <p>
+              No se pudieron cargar las intenciones. No imprimas esta hoja hasta corregir la
+              conexión.
+            </p>
+          ) : loading ? (
+            <p>Cargando intenciones...</p>
+          ) : printIntentions.length > 0 ? (
+            <ol className="calendar-print-list">
+              {printIntentions.map((intention) => (
+                <li key={intention.intencion_id}>
+                  <p className="calendar-print-kind">
+                    {getIntentionTitle(intention)}
+                    {intention.hora_misa ? ` · ${intention.hora_misa}` : ""}
+                  </p>
+                  <p>{intention.motivo}</p>
+                  {intention.ofrecida_por && (
+                    <p className="calendar-print-offered">Ofrecida por: {intention.ofrecida_por}</p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p>No hay intenciones programadas para este día.</p>
+          )}
+          <footer className="calendar-print-footer">Intenciones de la comunidad parroquial</footer>
+        </article>
       )}
     </section>
   );

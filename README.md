@@ -7,6 +7,10 @@
 - `database/`: esquema SQL y herramientas para aplicar/verificarlo.
 - `.figma/`: configuración del preview de Figma Make.
 
+## Calendario de misas
+
+En **Solicitudes**, usa el ícono de impresora de cualquier fecha para revisar e imprimir una hoja con las intenciones de ese día.
+
 ## Desarrollo local
 
 Instala el workspace desde la raíz:

@@ -26,9 +26,11 @@ type IntentionFormValues = {
   hora_misa: string;
 };
 
+type PrintTurn = "manana" | "noche";
+
 type EditorState =
   | { kind: "new"; date: string }
-  | { kind: "print"; date: string }
+  | { kind: "print"; date: string; turn: PrintTurn }
   | { kind: "detail" | "edit" | "delete"; intention: Intention }
   | null;
 
@@ -63,6 +65,15 @@ function intentionKindLabel(kind: IntentionKind) {
   if (kind === "novena") return "Novena";
   if (kind === "cumpleanos") return "Cumpleaños";
   return "Otra intención";
+}
+
+function printTurnLabel(turn: PrintTurn) {
+  return turn === "manana" ? "Mañana" : "Noche";
+}
+
+function isInPrintTurn(intention: Intention, turn: PrintTurn) {
+  if (!intention.hora_misa) return false;
+  return turn === "manana" ? intention.hora_misa < "12:00" : intention.hora_misa >= "12:00";
 }
 
 function getIntentionTitle(intention: Intention) {
@@ -360,8 +371,22 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
 
   const printIntentions =
     editor?.kind === "print"
+      ? intentions
+          .filter(
+            (intention) =>
+              intention.fecha_programada === editor.date && isInPrintTurn(intention, editor.turn),
+          )
+          .sort((left, right) => (left.hora_misa ?? "").localeCompare(right.hora_misa ?? ""))
+      : [];
+  const printDayIntentions =
+    editor?.kind === "print"
       ? intentions.filter((intention) => intention.fecha_programada === editor.date)
       : [];
+  const unclassifiedPrintIntentions = printDayIntentions.filter(
+    (intention) => !intention.hora_misa,
+  );
+  const canPrint =
+    !loading && !loadError && (printIntentions.length > 0 || printDayIntentions.length === 0);
 
   return (
     <section className="min-h-full bg-[#f2f6fc] text-[#002B5C]">
@@ -461,7 +486,13 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
                           type="button"
                           aria-label={`Imprimir intenciones del ${formatDate(toDateInputValue(date))}`}
                           title="Imprimir este día"
-                          onClick={() => setEditor({ kind: "print", date: toDateInputValue(date) })}
+                          onClick={() =>
+                            setEditor({
+                              kind: "print",
+                              date: toDateInputValue(date),
+                              turn: "manana",
+                            })
+                          }
                           className="grid size-7 place-items-center rounded text-[#0F5CA9] hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0F5CA9]"
                         >
                           <Printer size={15} />
@@ -635,6 +666,34 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
               Imprimir intenciones del día
             </h2>
             <p className="mt-2 text-sm text-slate-600">{formatDate(editor.date)}</p>
+            <div className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+              {(["manana", "noche"] as const).map((turn) => (
+                <button
+                  type="button"
+                  key={turn}
+                  aria-pressed={editor.turn === turn}
+                  onClick={() => setEditor({ ...editor, turn })}
+                  className={`rounded-lg px-4 py-2 text-sm font-bold ${
+                    editor.turn === turn
+                      ? "bg-[#0F5CA9] text-white shadow-sm"
+                      : "text-slate-600 hover:bg-white"
+                  }`}
+                >
+                  Misa de la {printTurnLabel(turn).toLowerCase()}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-slate-500">
+              {editor.turn === "manana"
+                ? "Incluye peticiones con hora anterior a las 12:00."
+                : "Incluye peticiones con hora desde las 12:00."}
+            </p>
+            {unclassifiedPrintIntentions.length > 0 && (
+              <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="status">
+                {unclassifiedPrintIntentions.length} petición(es) no tienen hora y no se incluirán
+                en ninguna misa. Añádeles la hora para clasificarlas.
+              </p>
+            )}
             {loading ? (
               <p className="mt-5 rounded-lg bg-slate-50 p-4 text-sm text-slate-600" role="status">
                 Cargando intenciones...
@@ -665,7 +724,9 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
               </ol>
             ) : (
               <p className="mt-5 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
-                No hay intenciones programadas para este día.
+                {printDayIntentions.length === 0
+                  ? "No hay intenciones programadas para este día."
+                  : `No hay intenciones con hora asignadas a la misa de la ${printTurnLabel(editor.turn).toLowerCase()}.`}
               </p>
             )}
             <div className="mt-6 grid grid-cols-2 gap-3">
@@ -679,7 +740,7 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
               <button
                 type="button"
                 onClick={() => window.print()}
-                disabled={loading || Boolean(loadError)}
+                disabled={!canPrint}
                 className="inline-flex items-center justify-center gap-2 rounded-full bg-[#0F5CA9] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#002B5C] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Printer size={16} /> Imprimir
@@ -694,8 +755,11 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
             <h1>Parroquia San Juan Bautista</h1>
             <p>Trujillo, Colón</p>
           </header>
-          <h2>Intenciones para la Santa Misa</h2>
+          <h2>Intenciones para la misa de la {printTurnLabel(editor.turn).toLowerCase()}</h2>
           <p className="calendar-print-date">{formatDate(editor.date)}</p>
+          <p className="calendar-print-rule">
+            {editor.turn === "manana" ? "Horario: antes de las 12:00" : "Horario: desde las 12:00"}
+          </p>
           <hr />
           {loadError ? (
             <p>
@@ -720,7 +784,17 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
               ))}
             </ol>
           ) : (
-            <p>No hay intenciones programadas para este día.</p>
+            <p>
+              {printDayIntentions.length === 0
+                ? "No hay intenciones programadas para este día."
+                : "No hay intenciones con hora asignadas a este turno."}
+            </p>
+          )}
+          {unclassifiedPrintIntentions.length > 0 && (
+            <p className="calendar-print-warning">
+              {unclassifiedPrintIntentions.length} petición(es) no tienen hora y no se pudieron
+              clasificar.
+            </p>
           )}
           <footer className="calendar-print-footer">Intenciones de la comunidad parroquial</footer>
         </article>

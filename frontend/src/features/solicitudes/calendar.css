@@ -64,6 +64,13 @@
     text-transform: capitalize;
   }
 
+  .calendar-print-rule {
+    margin-top: 5px;
+    color: #475569;
+    font-size: 10pt;
+    text-align: center;
+  }
+
   .calendar-print-page hr {
     margin: 18px 0;
     border-color: #cbd5e1;
@@ -88,6 +95,14 @@
   .calendar-print-offered {
     margin-top: 5px;
     color: #475569;
+    font-size: 10pt;
+  }
+
+  .calendar-print-warning {
+    margin-top: 18px;
+    border: 1px solid #d97706;
+    padding: 10px;
+    color: #92400e;
     font-size: 10pt;
   }
 

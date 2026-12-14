@@ -219,7 +219,11 @@ export default function App() {
       return;
     }
     if (requested === "agenda") {
-      window.location.assign("https://calendar.google.com/calendar/u/0/r");
+      window.open(
+        "https://calendar.google.com/calendar/u/0/r",
+        "parroquia-google-calendar",
+        "popup=yes,width=1200,height=850,resizable=yes",
+      );
       return;
     }
     const normalized: Record<string, View> = {

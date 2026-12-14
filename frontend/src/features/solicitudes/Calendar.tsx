@@ -30,8 +30,9 @@ type PrintTurn = "manana" | "noche";
 
 type EditorState =
   | { kind: "new"; date: string }
+  | { kind: "day"; date: string }
   | { kind: "print"; date: string; turn: PrintTurn }
-  | { kind: "detail" | "edit" | "delete"; intention: Intention }
+  | { kind: "detail" | "edit" | "delete"; intention: Intention; returnTo?: string }
   | null;
 
 type CalendarProps = {
@@ -315,6 +316,7 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
 
   const saveIntention = async (values: IntentionFormValues) => {
     const editing = editor?.kind === "edit" ? editor.intention : null;
+    const returnToDate = editor?.kind === "edit" ? editor.returnTo : undefined;
     const response = await fetch(
       editing ? `${API_URL}/intenciones/${editing.serie_intencion_id}` : `${API_URL}/intenciones`,
       {
@@ -333,7 +335,7 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
       throw new Error(data.error || "No se pudo guardar la petición.");
     }
 
-    setEditor(null);
+    setEditor(returnToDate ? { kind: "day", date: returnToDate } : null);
     setReloadKey((value) => value + 1);
     onSaved();
   };
@@ -341,24 +343,24 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
   const deleteIntention = async () => {
     if (editor?.kind !== "delete") return;
 
+    const { intention, returnTo } = editor;
     setSavingDelete(true);
     try {
-      const response = await fetch(
-        `${API_URL}/intenciones/${editor.intention.serie_intencion_id}`,
-        { method: "DELETE" },
-      );
+      const response = await fetch(`${API_URL}/intenciones/${intention.serie_intencion_id}`, {
+        method: "DELETE",
+      });
       const data = await response.json();
 
       if (!response.ok) {
         throw new Error(data.error || "No se pudo eliminar la petición.");
       }
 
-      setEditor(null);
+      setEditor(returnTo ? { kind: "day", date: returnTo } : null);
       setReloadKey((value) => value + 1);
       onDelete();
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "No se pudo eliminar la petición.");
-      setEditor({ kind: "detail", intention: editor.intention });
+      setEditor(returnTo ? { kind: "day", date: returnTo } : { kind: "detail", intention });
     } finally {
       setSavingDelete(false);
     }
@@ -377,6 +379,14 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
               intention.fecha_programada === editor.date && isInPrintTurn(intention, editor.turn),
           )
           .sort((left, right) => (left.hora_misa ?? "").localeCompare(right.hora_misa ?? ""))
+      : [];
+  const selectedDayIntentions =
+    editor?.kind === "day"
+      ? intentions
+          .filter((intention) => intention.fecha_programada === editor.date)
+          .sort((left, right) =>
+            (left.hora_misa ?? "99:99").localeCompare(right.hora_misa ?? "99:99"),
+          )
       : [];
   const printDayIntentions =
     editor?.kind === "print"
@@ -475,13 +485,21 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span
+                        <button
+                          type="button"
+                          aria-label={`Ver peticiones del ${formatDate(toDateInputValue(date))}`}
+                          onClick={() => setEditor({ kind: "day", date: toDateInputValue(date) })}
                           className={`text-xs font-bold ${
                             currentMonth ? "text-[#002B5C]" : "text-slate-400"
-                          }`}
+                          } hover:underline`}
                         >
                           {date.getDate()}
-                        </span>
+                          {dayIntentions.length > 0 && (
+                            <span className="ml-1 rounded-full bg-[#0F5CA9] px-1.5 py-0.5 text-[9px] text-white">
+                              {dayIntentions.length}
+                            </span>
+                          )}
+                        </button>
                         <button
                           type="button"
                           aria-label={`Imprimir intenciones del ${formatDate(toDateInputValue(date))}`}
@@ -550,13 +568,117 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
             <IntentionForm
               intention={editor.intention}
               initialDate={editor.intention.fecha_inicio}
-              onCancel={() => setEditor({ kind: "detail", intention: editor.intention })}
+              onCancel={() =>
+                setEditor(
+                  editor.returnTo
+                    ? { kind: "day", date: editor.returnTo }
+                    : { kind: "detail", intention: editor.intention },
+                )
+              }
               onSubmit={saveIntention}
             />
           </ModalShell>
         )}
-        {editor?.kind === "detail" && (
+        {editor?.kind === "day" && (
           <ModalShell onClose={() => setEditor(null)}>
+            <button
+              type="button"
+              onClick={() => setEditor(null)}
+              aria-label="Cerrar peticiones del día"
+              className="absolute right-5 top-5 grid size-8 place-items-center rounded-full bg-slate-100 text-slate-600"
+            >
+              <X size={16} />
+            </button>
+            <h2 className="pr-8 font-serif text-2xl font-bold text-[#002B5C]">
+              Peticiones del día
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">{formatDate(editor.date)}</p>
+            {loading && (
+              <p className="mt-4 text-sm text-slate-500" role="status">
+                Actualizando peticiones...
+              </p>
+            )}
+            {loadError && (
+              <div className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700" role="alert">
+                <p>{loadError}</p>
+                <button
+                  type="button"
+                  onClick={() => setReloadKey((value) => value + 1)}
+                  className="mt-2 font-bold underline"
+                >
+                  Reintentar
+                </button>
+              </div>
+            )}
+            <div className="mt-5 max-h-[52vh] space-y-3 overflow-y-auto pr-1">
+              {selectedDayIntentions.map((intention) => (
+                <article
+                  key={intention.intencion_id}
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="font-bold text-[#002B5C]">
+                      {intention.hora_misa ? `${intention.hora_misa} · ` : ""}
+                      {getIntentionTitle(intention)}
+                    </h3>
+                    {intention.cantidad_repeticiones > 1 && (
+                      <span className="text-xs text-slate-500">
+                        Editar o eliminar afecta toda la novena.
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">
+                    {intention.motivo}
+                  </p>
+                  {intention.ofrecida_por && (
+                    <p className="mt-2 text-xs text-slate-500">
+                      Ofrecida por: {intention.ofrecida_por}
+                    </p>
+                  )}
+                  <div className="mt-4 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditor({
+                          kind: "delete",
+                          intention,
+                          returnTo: editor.date,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-full border border-[#9E690B] px-3 py-1.5 text-xs font-semibold text-[#9E690B]"
+                    >
+                      <Trash2 size={14} /> Eliminar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditor({
+                          kind: "edit",
+                          intention,
+                          returnTo: editor.date,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-full bg-[#0F5CA9] px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      <Pencil size={14} /> Editar
+                    </button>
+                  </div>
+                </article>
+              ))}
+              {!loading && !loadError && selectedDayIntentions.length === 0 && (
+                <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+                  No hay peticiones programadas para este día.
+                </p>
+              )}
+            </div>
+          </ModalShell>
+        )}
+        {editor?.kind === "detail" && (
+          <ModalShell
+            onClose={() =>
+              setEditor(editor.returnTo ? { kind: "day", date: editor.returnTo } : null)
+            }
+          >
             <button
               type="button"
               onClick={() => setEditor(null)}
@@ -634,7 +756,13 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
               <div className="mt-7 grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => setEditor({ kind: "detail", intention: editor.intention })}
+                  onClick={() =>
+                    setEditor(
+                      editor.returnTo
+                        ? { kind: "day", date: editor.returnTo }
+                        : { kind: "detail", intention: editor.intention },
+                    )
+                  }
                   disabled={savingDelete}
                   className="rounded-full border border-[#0F5CA9] py-2.5 text-sm font-semibold text-[#0F5CA9] disabled:opacity-50"
                 >

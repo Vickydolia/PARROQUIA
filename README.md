@@ -9,7 +9,7 @@
 
 ## Calendario de misas
 
-En **Solicitudes**, usa el ícono de impresora de cualquier fecha para revisar e imprimir las intenciones de la misa de la mañana (antes de las 12:00) o de la noche (desde las 12:00). Las peticiones sin hora requieren completarla para poder clasificarlas.
+En **Solicitudes**, pulsa el número de un día para ver sus peticiones y editarlas o eliminarlas. El ícono de impresora de cada fecha permite imprimir las intenciones de la misa de la mañana (antes de las 12:00) o de la noche (desde las 12:00). Las peticiones sin hora requieren completarla para poder clasificarlas.
 
 ## Desarrollo local
 

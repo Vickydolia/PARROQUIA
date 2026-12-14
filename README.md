@@ -13,6 +13,10 @@ En **Solicitudes**, pulsa el número de un día para ver sus peticiones y editar
 
 El acceso **Agenda** abre Google Calendar oficial en una ventana aparte; cierra esa ventana para volver al sistema.
 
+## Instalador de escritorio
+
+El instalador Electron carga directamente `https://parroquia.onrender.com`; no empaqueta ni compila el frontend. Para generarlo en Windows, ejecuta `powershell -NoProfile -ExecutionPolicy Bypass -File .\electron\build-installer.ps1`. La firma autofirmada puede mostrar una advertencia de editor desconocido; consulta [electron/README.md](./electron/README.md).
+
 ## Desarrollo local
 
 Instala el workspace desde la raíz:

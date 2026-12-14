@@ -1,5 +1,8 @@
 node_modules/
 dist/
+electron/release/
+electron/node_modules/
+electron/*.pfx
 .cache/
 .env*
 !.env.example

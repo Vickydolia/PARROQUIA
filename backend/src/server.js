@@ -1,5 +1,12 @@
 
 import cors from "cors";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import express from "express";
 import pg from "pg";
 
@@ -37,6 +44,8 @@ const allowedOrigins = (process.env.FRONTEND_ORIGINS || "")
   .map((origin) => origin.trim())
   .filter(Boolean);
 const pool = new Pool({ connectionString });
+const googleSessionCookie = "parroquia_google_session";
+const googleStateCookie = "parroquia_google_oauth_state";
 
 pool.on("error", (error) => {
   console.error(
@@ -51,6 +60,7 @@ app.disable("x-powered-by");
 
 app.use(
   cors({
+    credentials: true,
     origin(origin, callback) {
       callback(null, !origin || allowedOrigins.includes(origin));
     },
@@ -58,6 +68,548 @@ app.use(
 );
 
 app.use(express.json({ limit: "1mb" }));
+
+function googleConfig() {
+  const {
+    GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET,
+    GOOGLE_REDIRECT_URI,
+    GOOGLE_TOKEN_ENCRYPTION_KEY,
+    FRONTEND_URL,
+  } = process.env;
+
+  if (
+    !GOOGLE_CLIENT_ID ||
+    !GOOGLE_CLIENT_SECRET ||
+    !GOOGLE_REDIRECT_URI ||
+    !FRONTEND_URL ||
+    !/^[a-f0-9]{64}$/i.test(GOOGLE_TOKEN_ENCRYPTION_KEY ?? "")
+  ) {
+    const error = new Error(
+      "Agenda no está configurada. El administrador debe completar las variables de Google en el backend.",
+    );
+    error.status = 503;
+    throw error;
+  }
+
+  let redirectUrl;
+  let frontendUrl;
+  try {
+    redirectUrl = new URL(GOOGLE_REDIRECT_URI);
+    frontendUrl = new URL(FRONTEND_URL);
+  } catch {
+    const error = new Error("La URL de Google Calendar no es válida.");
+    error.status = 503;
+    throw error;
+  }
+
+  if (redirectUrl.protocol !== "https:" && process.env.NODE_ENV === "production") {
+    const error = new Error("La URL de retorno de Google debe usar HTTPS.");
+    error.status = 503;
+    throw error;
+  }
+
+  return {
+    clientId: GOOGLE_CLIENT_ID,
+    clientSecret: GOOGLE_CLIENT_SECRET,
+    redirectUri: redirectUrl.toString(),
+    frontendUrl: frontendUrl.toString().replace(/\/$/, ""),
+    encryptionKey: Buffer.from(GOOGLE_TOKEN_ENCRYPTION_KEY, "hex"),
+  };
+}
+
+function cookieValue(request, name) {
+  const cookies = request.headers.cookie?.split(";") ?? [];
+  const entry = cookies.find((cookie) => cookie.trim().startsWith(`${name}=`));
+  return entry ? entry.trim().slice(name.length + 1) : null;
+}
+
+function setCookie(response, name, value, maxAge, path = "/google-calendar") {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  response.append(
+    "Set-Cookie",
+    `${name}=${value}; Path=${path}; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure}`,
+  );
+}
+
+function clearCookie(response, name, path = "/google-calendar") {
+  setCookie(response, name, "", 0, path);
+}
+
+function encryptRefreshToken(refreshToken, key) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([
+    cipher.update(refreshToken, "utf8"),
+    cipher.final(),
+  ]);
+  return {
+    ciphertext: ciphertext.toString("base64"),
+    iv: iv.toString("base64"),
+    tag: cipher.getAuthTag().toString("base64"),
+  };
+}
+
+function decryptRefreshToken(account, key) {
+  const decipher = createDecipheriv(
+    "aes-256-gcm",
+    key,
+    Buffer.from(account.refresh_token_iv, "base64"),
+  );
+  decipher.setAuthTag(Buffer.from(account.refresh_token_tag, "base64"));
+  return Buffer.concat([
+    decipher.update(Buffer.from(account.refresh_token_ciphertext, "base64")),
+    decipher.final(),
+  ]).toString("utf8");
+}
+
+function safeStateEquals(received, expected) {
+  if (typeof received !== "string" || typeof expected !== "string") return false;
+  const receivedBytes = Buffer.from(received);
+  const expectedBytes = Buffer.from(expected);
+  return (
+    receivedBytes.length === expectedBytes.length &&
+    timingSafeEqual(receivedBytes, expectedBytes)
+  );
+}
+
+function validDateTime(value) {
+  return (
+    typeof value === "string" &&
+    value.length <= 40 &&
+    !Number.isNaN(Date.parse(value))
+  );
+}
+
+function validCalendarDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function validGoogleEvent(body) {
+  const { summary, description, start, end } = body ?? {};
+  if (
+    typeof summary !== "string" ||
+    !summary.trim() ||
+    summary.trim().length > 255 ||
+    (description != null &&
+      (typeof description !== "string" || description.length > 8000))
+  ) {
+    return null;
+  }
+
+  const event = {
+    summary: summary.trim(),
+    description: description?.trim() || undefined,
+  };
+  if (
+    validCalendarDate(start?.date) &&
+    validCalendarDate(end?.date) &&
+    end.date > start.date &&
+    !start.dateTime &&
+    !end.dateTime
+  ) {
+    return { ...event, start: { date: start.date }, end: { date: end.date } };
+  }
+  if (
+    validDateTime(start?.dateTime) &&
+    validDateTime(end?.dateTime) &&
+    Date.parse(end.dateTime) > Date.parse(start.dateTime) &&
+    !start.date &&
+    !end.date
+  ) {
+    return {
+      ...event,
+      start: { dateTime: new Date(start.dateTime).toISOString() },
+      end: { dateTime: new Date(end.dateTime).toISOString() },
+    };
+  }
+  return null;
+}
+
+async function requireGoogleSession(request, response, next) {
+  const sessionId = cookieValue(request, googleSessionCookie);
+  if (!sessionId || !/^[A-Za-z0-9_-]{40,60}$/.test(sessionId)) {
+    return response.status(401).json({ error: "Conecta tu cuenta de Google para usar Agenda." });
+  }
+
+  try {
+    const sessionHash = createHash("sha256").update(sessionId).digest("hex");
+    const result = await pool.query(
+      `SELECT a.google_user_id, a.email, a.refresh_token_ciphertext,
+              a.refresh_token_iv, a.refresh_token_tag
+       FROM google_calendar_sessions s
+       JOIN google_calendar_accounts a ON a.google_user_id = s.google_user_id
+       WHERE s.session_hash = $1 AND s.expires_at > NOW()`,
+      [sessionHash],
+    );
+    if (result.rowCount === 0) {
+      clearCookie(response, googleSessionCookie);
+      return response.status(401).json({ error: "La conexión de Google expiró. Conéctala de nuevo." });
+    }
+
+    request.googleAccount = result.rows[0];
+    next();
+  } catch (error) {
+    console.error("Error al validar la sesión de Google Calendar:", error.message);
+    return response.status(500).json({ error: "No se pudo validar la conexión con Google." });
+  }
+}
+
+function requireFrontendOrigin(request, response, next) {
+  const origin = request.get("origin");
+  if (!origin || !allowedOrigins.includes(origin)) {
+    return response.status(403).json({ error: "El origen de la solicitud no está autorizado." });
+  }
+  next();
+}
+
+async function googleAccessToken(account, config) {
+  let refreshToken;
+  try {
+    refreshToken = decryptRefreshToken(account, config.encryptionKey);
+  } catch {
+    throw new Error("No se pudo descifrar la conexión de Google. Vuelve a conectarla.");
+  }
+
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: config.clientId,
+      client_secret: config.clientSecret,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+    }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || typeof result.access_token !== "string") {
+    throw new Error(
+      result.error === "invalid_grant"
+        ? "La autorización de Google expiró o fue revocada. Conecta la cuenta otra vez."
+        : "Google no pudo renovar el acceso a Calendar. Inténtalo de nuevo.",
+    );
+  }
+  return result.access_token;
+}
+
+async function googleCalendarRequest(account, config, url, options = {}) {
+  const accessToken = await googleAccessToken(account, config);
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = result.error?.message;
+    throw new Error(
+      typeof message === "string"
+        ? `Google Calendar: ${message}`
+        : "Google Calendar no pudo completar la solicitud.",
+    );
+  }
+  return result;
+}
+
+app.get("/google-calendar/connect", (_request, response) => {
+  let config;
+  try {
+    config = googleConfig();
+  } catch (error) {
+    return response.status(error.status ?? 503).send(error.message);
+  }
+
+  const state = randomBytes(32).toString("base64url");
+  setCookie(response, googleStateCookie, state, 600);
+  const authorizationUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  authorizationUrl.search = new URLSearchParams({
+    client_id: config.clientId,
+    redirect_uri: config.redirectUri,
+    response_type: "code",
+    scope: [
+      "openid",
+      "email",
+      "profile",
+      "https://www.googleapis.com/auth/calendar.events",
+      "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+    ].join(" "),
+    access_type: "offline",
+    prompt: "consent select_account",
+    include_granted_scopes: "true",
+    state,
+  }).toString();
+  return response.redirect(302, authorizationUrl.toString());
+});
+
+app.get("/google-calendar/callback", async (request, response) => {
+  let config;
+  try {
+    config = googleConfig();
+  } catch (error) {
+    clearCookie(response, googleStateCookie);
+    return response.status(error.status ?? 503).send(error.message);
+  }
+
+  const stateCookie = cookieValue(request, googleStateCookie);
+  clearCookie(response, googleStateCookie);
+  if (!safeStateEquals(request.query.state, stateCookie)) {
+    return response.status(400).send("La solicitud de Google expiró o no es válida. Inténtalo otra vez.");
+  }
+
+  const redirectWithError = () =>
+    response.redirect(302, `${config.frontendUrl}/?googleCalendar=error`);
+  if (request.query.error || typeof request.query.code !== "string") {
+    return redirectWithError();
+  }
+
+  try {
+    const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code: request.query.code,
+        client_id: config.clientId,
+        client_secret: config.clientSecret,
+        redirect_uri: config.redirectUri,
+        grant_type: "authorization_code",
+      }),
+    });
+    const tokenResult = await tokenResponse.json().catch(() => ({}));
+    if (!tokenResponse.ok || typeof tokenResult.access_token !== "string") {
+      console.error("Google OAuth no pudo intercambiar el código:", tokenResult.error ?? tokenResponse.status);
+      return redirectWithError();
+    }
+
+    const profileResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+      headers: { Authorization: `Bearer ${tokenResult.access_token}` },
+    });
+    const profile = await profileResponse.json().catch(() => ({}));
+    if (
+      !profileResponse.ok ||
+      typeof profile.sub !== "string" ||
+      typeof profile.email !== "string" ||
+      profile.email_verified !== true
+    ) {
+      console.error("Google OAuth no devolvió una cuenta verificada.");
+      return redirectWithError();
+    }
+
+    let tokenData;
+    if (typeof tokenResult.refresh_token === "string") {
+      tokenData = encryptRefreshToken(tokenResult.refresh_token, config.encryptionKey);
+    } else {
+      const saved = await pool.query(
+        `SELECT refresh_token_ciphertext, refresh_token_iv, refresh_token_tag
+         FROM google_calendar_accounts
+         WHERE google_user_id = $1`,
+        [profile.sub],
+      );
+      if (saved.rowCount === 0) {
+        console.error("Google OAuth no entregó un refresh token para una cuenta nueva.");
+        return redirectWithError();
+      }
+      tokenData = saved.rows[0];
+    }
+
+    await pool.query(
+      `INSERT INTO google_calendar_accounts (
+        google_user_id, email, refresh_token_ciphertext, refresh_token_iv, refresh_token_tag
+      )
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (google_user_id) DO UPDATE SET
+        email = EXCLUDED.email,
+        refresh_token_ciphertext = EXCLUDED.refresh_token_ciphertext,
+        refresh_token_iv = EXCLUDED.refresh_token_iv,
+        refresh_token_tag = EXCLUDED.refresh_token_tag,
+        updated_at = NOW()`,
+      [
+        profile.sub,
+        profile.email,
+        tokenData.ciphertext ?? tokenData.refresh_token_ciphertext,
+        tokenData.iv ?? tokenData.refresh_token_iv,
+        tokenData.tag ?? tokenData.refresh_token_tag,
+      ],
+    );
+
+    const sessionId = randomBytes(32).toString("base64url");
+    const sessionHash = createHash("sha256").update(sessionId).digest("hex");
+    await pool.query(
+      `INSERT INTO google_calendar_sessions (session_hash, google_user_id, expires_at)
+       VALUES ($1, $2, NOW() + INTERVAL '30 days')`,
+      [sessionHash, profile.sub],
+    );
+    setCookie(response, googleSessionCookie, sessionId, 30 * 24 * 60 * 60);
+    return response.redirect(302, `${config.frontendUrl}/?googleCalendar=connected`);
+  } catch (error) {
+    console.error("Error al completar la conexión con Google Calendar:", error.message);
+    return redirectWithError();
+  }
+});
+
+app.get("/google-calendar/session", async (request, response) => {
+  const sessionId = cookieValue(request, googleSessionCookie);
+  if (!sessionId || !/^[A-Za-z0-9_-]{40,60}$/.test(sessionId)) {
+    return response.status(200).json({ connected: false });
+  }
+
+  try {
+    const sessionHash = createHash("sha256").update(sessionId).digest("hex");
+    const result = await pool.query(
+      `SELECT a.email
+       FROM google_calendar_sessions s
+       JOIN google_calendar_accounts a ON a.google_user_id = s.google_user_id
+       WHERE s.session_hash = $1 AND s.expires_at > NOW()`,
+      [sessionHash],
+    );
+    if (result.rowCount === 0) {
+      clearCookie(response, googleSessionCookie);
+      return response.status(200).json({ connected: false });
+    }
+    return response.status(200).json({ connected: true, email: result.rows[0].email });
+  } catch (error) {
+    console.error("Error al consultar la sesión de Google Calendar:", error.message);
+    return response.status(500).json({ error: "No se pudo consultar la conexión de Google." });
+  }
+});
+
+app.post(
+  "/google-calendar/disconnect",
+  requireFrontendOrigin,
+  requireGoogleSession,
+  async (request, response) => {
+    try {
+      const sessionId = cookieValue(request, googleSessionCookie);
+      const sessionHash = createHash("sha256").update(sessionId).digest("hex");
+      await pool.query("DELETE FROM google_calendar_sessions WHERE session_hash = $1", [
+        sessionHash,
+      ]);
+      clearCookie(response, googleSessionCookie);
+      return response.status(200).json({ disconnected: true });
+    } catch (error) {
+      console.error("Error al cerrar la sesión de Google Calendar:", error.message);
+      return response.status(500).json({ error: "No se pudo cerrar la conexión de Google." });
+    }
+  },
+);
+
+app.get("/google-calendar/calendars", requireGoogleSession, async (request, response) => {
+  try {
+    const config = googleConfig();
+    const result = await googleCalendarRequest(
+      request.googleAccount,
+      config,
+      "https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=250",
+    );
+    return response.status(200).json({
+      calendars: (result.items ?? []).map((calendar) => ({
+        id: calendar.id,
+        summary: calendar.summary,
+        primary: calendar.primary === true,
+        accessRole: calendar.accessRole,
+      })),
+    });
+  } catch (error) {
+    console.error("Error al consultar calendarios de Google:", error.message);
+    return response.status(error.status ?? 502).json({ error: error.message });
+  }
+});
+
+app.get("/google-calendar/events", requireGoogleSession, async (request, response) => {
+  const { calendarId = "primary", timeMin, timeMax } = request.query;
+  if (
+    typeof calendarId !== "string" ||
+    !calendarId ||
+    calendarId.length > 1024 ||
+    !validDateTime(timeMin) ||
+    !validDateTime(timeMax) ||
+    Date.parse(timeMax) <= Date.parse(timeMin)
+  ) {
+    return response.status(400).json({ error: "El calendario o el rango de fechas no es válido." });
+  }
+
+  try {
+    const config = googleConfig();
+    const query = new URLSearchParams({
+      timeMin,
+      timeMax,
+      singleEvents: "true",
+      orderBy: "startTime",
+      maxResults: "2500",
+    });
+    const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${query}`;
+    const result = await googleCalendarRequest(request.googleAccount, config, url);
+    return response.status(200).json({ events: result.items ?? [] });
+  } catch (error) {
+    console.error("Error al consultar eventos de Google Calendar:", error.message);
+    return response.status(error.status ?? 502).json({ error: error.message });
+  }
+});
+
+app.post(
+  "/google-calendar/events",
+  requireFrontendOrigin,
+  requireGoogleSession,
+  async (request, response) => {
+    const calendarId = String(request.query.calendarId ?? "primary");
+    const event = validGoogleEvent(request.body);
+    if (!calendarId || calendarId.length > 1024 || !event) {
+      return response.status(400).json({ error: "Los datos del evento no son válidos." });
+    }
+
+    try {
+      const config = googleConfig();
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
+      const created = await googleCalendarRequest(request.googleAccount, config, url, {
+        method: "POST",
+        body: JSON.stringify(event),
+      });
+      return response.status(201).json({ event: created });
+    } catch (error) {
+      console.error("Error al crear evento en Google Calendar:", error.message);
+      return response.status(error.status ?? 502).json({ error: error.message });
+    }
+  },
+);
+
+app.patch(
+  "/google-calendar/events/:eventId",
+  requireFrontendOrigin,
+  requireGoogleSession,
+  async (request, response) => {
+    const calendarId = String(request.query.calendarId ?? "primary");
+    const eventId = request.params.eventId;
+    const event = validGoogleEvent(request.body);
+    if (
+      !calendarId ||
+      calendarId.length > 1024 ||
+      !eventId ||
+      eventId.length > 1024 ||
+      !event
+    ) {
+      return response.status(400).json({ error: "Los datos del evento no son válidos." });
+    }
+
+    try {
+      const config = googleConfig();
+      const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+      const updated = await googleCalendarRequest(request.googleAccount, config, url, {
+        method: "PATCH",
+        body: JSON.stringify(event),
+      });
+      return response.status(200).json({ event: updated });
+    } catch (error) {
+      console.error("Error al actualizar evento en Google Calendar:", error.message);
+      return response.status(error.status ?? 502).json({ error: error.message });
+    }
+  },
+);
 
 function isValidDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {

@@ -9,6 +9,8 @@ import Logs from "./features/logs";
 import Reports from "./features/reportes";
 import SacramentForm from "./features/sacramentos/SacramentForm";
 import Calendar from "./features/solicitudes";
+import Agenda from "./features/agenda";
+import { API_URL } from "./lib/api";
 
 type View =
   | "login"
@@ -22,6 +24,7 @@ type View =
   | "sacramento-confirmacion"
   | "sacramento-matrimonio"
   | "solicitudes"
+  | "agenda"
   | "reportes"
   | "logs"
   | "certificado-bautismo"
@@ -127,7 +130,17 @@ function Login({ onLogin, onError }: { onLogin: () => void; onError: () => void 
 }
 
 export default function App() {
-  const [view, setView] = useState<View>("login");
+  const [view, setView] = useState<View>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const returnedFromGoogle =
+      params.has("googleCalendar") &&
+      sessionStorage.getItem("parroquia_google_calendar_return") === "1";
+    if (returnedFromGoogle) {
+      sessionStorage.removeItem("parroquia_google_calendar_return");
+      return "agenda";
+    }
+    return "login";
+  });
   const [modal, setModal] = useState<ModalKind>(null);
   const [demoOpen, setDemoOpen] = useState(false);
   const [countdown, setCountdown] = useState(39);
@@ -209,6 +222,11 @@ export default function App() {
     resetInactivity();
   };
 
+  const connectGoogleCalendar = () => {
+    sessionStorage.setItem("parroquia_google_calendar_return", "1");
+    window.location.assign(`${API_URL}/google-calendar/connect`);
+  };
+
   const navigate = (requested: string) => {
     if (!navigator.onLine) {
       setModal("offline");
@@ -225,6 +243,7 @@ export default function App() {
       confirmacion: "sacramento-confirmacion",
       matrimonio: "sacramento-matrimonio",
     };
+
     setView(normalized[requested] ?? (requested as View));
   };
 
@@ -286,6 +305,9 @@ export default function App() {
     }
     if (view === "solicitudes") {
       return <Calendar onSaved={saveRecord} onDelete={() => undefined} />;
+    }
+    if (view === "agenda") {
+      return <Agenda onConnect={connectGoogleCalendar} />;
     }
     if (view === "reportes") return <Reports />;
     if (view === "logs") return <Logs />;

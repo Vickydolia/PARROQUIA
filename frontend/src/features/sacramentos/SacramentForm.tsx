@@ -1,6 +1,7 @@
 
 import { BookOpen, Church, Eraser, Search, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { API_URL } from "../../lib/api";
 
 type SacramentKind = "bautismo" | "comunion" | "confirmacion" | "matrimonio";
 
@@ -36,8 +37,6 @@ type Parishioner = {
   status: string;
   address: string;
 };
-
-const API_URL = "https://parroquia-backend-okg5.onrender.com";
 
 const sharedBookFields: Field[] = [
   { label: "Libro No.", type: "text" },

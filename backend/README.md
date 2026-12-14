@@ -35,5 +35,12 @@ Render proporciona `NODE_ENV=production` para el servicio. No es necesario confi
 
 - `GET /health`: confirma que el proceso HTTP está activo.
 - `GET /health/db`: ejecuta `SELECT 1` para comprobar la conexión PostgreSQL; devuelve HTTP 503 si la base no está disponible.
+- `GET /parroquias`: lista las parroquias para los formularios.
+- `GET /feligreses/buscar?q=...`: busca feligreses por nombre o número de identidad.
+- `GET /intenciones?desde=AAAA-MM-DD&hasta=AAAA-MM-DD`: consulta las peticiones del calendario en un rango de hasta 63 días.
+- `POST /intenciones`: crea una petición; las novenas generan nueve misas en días consecutivos.
+- `PUT /intenciones/:id`: actualiza una petición y todas las misas de su serie.
+- `DELETE /intenciones/:id`: elimina una petición y las misas asociadas.
+- `POST /sacramentos`: registra un sacramento y sus participantes en una transacción.
 
-Este servicio todavía no contiene rutas CRUD ni aplica migraciones automáticamente al arrancar. El esquema está documentado en [../database/esquema-base-datos.sql](../database/esquema-base-datos.sql); para preparar otra base, usa los scripts de `../database/scripts/`.
+El primer registro de una intención crea la parroquia `San Juan Bautista` si todavía no existe. El esquema está documentado en [../database/esquema-base-datos.sql](../database/esquema-base-datos.sql); para preparar otra base, usa los scripts de `../database/scripts/`.

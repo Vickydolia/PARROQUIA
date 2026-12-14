@@ -16,11 +16,13 @@ pnpm install
 pnpm dev
 ```
 
-La aplicación web se sirve desde `frontend/`. Para iniciar el backend, configura `backend/.env` usando `backend/.env.example` y ejecuta:
+La aplicación web se sirve desde `frontend/`. Para que el calendario y los formularios usen la API local, copia `frontend/.env.example` como `frontend/.env.local`. Configura también `backend/.env` usando `backend/.env.example` y ejecuta el backend en otra terminal:
 
 ```sh
 pnpm backend:dev
 ```
+
+Después inicia el frontend desde la raíz con `pnpm dev`.
 
 ## Render
 

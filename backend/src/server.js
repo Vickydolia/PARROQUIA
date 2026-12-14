@@ -59,6 +59,102 @@ app.use(
 
 app.use(express.json({ limit: "1mb" }));
 
+function isValidDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function parseIntentionInput(body) {
+  const { tipo_intencion, motivo, ofrecida_por, fecha_inicio, hora_misa } = body ?? {};
+  const tiposPermitidos = ["novena", "cumpleanos", "otra"];
+
+  if (!tiposPermitidos.includes(tipo_intencion)) {
+    return { error: "El tipo de intención no es válido." };
+  }
+
+  if (typeof motivo !== "string" || !motivo.trim() || motivo.trim().length > 2000) {
+    return { error: "El motivo es obligatorio y no puede superar 2000 caracteres." };
+  }
+
+  if (ofrecida_por != null && (typeof ofrecida_por !== "string" || ofrecida_por.trim().length > 240)) {
+    return { error: "El nombre de quien ofrece la intención no es válido." };
+  }
+
+  if (!isValidDate(fecha_inicio)) {
+    return { error: "La fecha de la misa no es válida." };
+  }
+
+  if (hora_misa != null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora_misa)) {
+    return { error: "La hora de la misa no es válida." };
+  }
+
+  return {
+    value: {
+      tipo_intencion,
+      motivo: motivo.trim(),
+      ofrecida_por: ofrecida_por?.trim() || null,
+      fecha_inicio,
+      hora_misa: hora_misa || null,
+      cantidad_repeticiones: tipo_intencion === "novena" ? 9 : 1,
+    },
+  };
+}
+
+async function getOrCreateParishId(client) {
+  const existing = await client.query(
+    `SELECT id
+     FROM parroquias
+     WHERE LOWER(BTRIM(nombre)) = LOWER($1)
+     ORDER BY id
+     LIMIT 2`,
+    ["San Juan Bautista"],
+  );
+
+  if (existing.rows.length > 1) {
+    throw new Error("Hay más de una parroquia San Juan Bautista registrada.");
+  }
+
+  if (existing.rows.length === 1) {
+    return existing.rows[0].id;
+  }
+
+  const created = await client.query(
+    `INSERT INTO parroquias (nombre)
+     VALUES ($1)
+     RETURNING id`,
+    ["San Juan Bautista"],
+  );
+  return created.rows[0].id;
+}
+
+async function insertIntentionDates(client, seriesId, input, statuses = []) {
+  const start = new Date(`${input.fecha_inicio}T00:00:00.000Z`);
+
+  for (let index = 0; index < input.cantidad_repeticiones; index += 1) {
+    const date = new Date(start);
+    date.setUTCDate(date.getUTCDate() + index);
+    await client.query(
+      `INSERT INTO intenciones_misa (
+        serie_intencion_id,
+        fecha_programada,
+        hora_misa,
+        estado
+      )
+      VALUES ($1, $2, $3, $4)`,
+      [
+        seriesId,
+        date.toISOString().slice(0, 10),
+        input.hora_misa,
+        statuses[index] ?? "pendiente",
+      ],
+    );
+  }
+}
+
 app.get("/health", (_request, response) => {
   response.status(200).json({
     status: "ok",
@@ -148,6 +244,228 @@ app.get("/feligreses/buscar", async (request, response) => {
 
     return response.status(500).json({
       error: "No se pudo realizar la búsqueda de feligreses.",
+    });
+  }
+});
+
+app.get("/intenciones", async (request, response) => {
+  const { desde, hasta } = request.query;
+
+  if (!isValidDate(desde) || !isValidDate(hasta) || desde > hasta) {
+    return response.status(400).json({
+      error: "Debe indicar un rango de fechas válido.",
+    });
+  }
+
+  const rangeLength =
+    (Date.parse(`${hasta}T00:00:00.000Z`) -
+      Date.parse(`${desde}T00:00:00.000Z`)) /
+    86_400_000;
+
+  if (rangeLength > 62) {
+    return response.status(400).json({
+      error: "El rango de consulta no puede superar 63 días.",
+    });
+  }
+
+  try {
+    const resultado = await pool.query(
+      `SELECT
+        si.id AS serie_intencion_id,
+        im.id AS intencion_id,
+        si.tipo_intencion,
+        si.motivo,
+        si.ofrecida_por,
+        TO_CHAR(si.fecha_inicio, 'YYYY-MM-DD') AS fecha_inicio,
+        si.cantidad_repeticiones,
+        ROW_NUMBER() OVER (
+          PARTITION BY si.id
+          ORDER BY im.fecha_programada
+        )::INTEGER AS numero_en_serie,
+        TO_CHAR(im.fecha_programada, 'YYYY-MM-DD') AS fecha_programada,
+        TO_CHAR(im.hora_misa, 'HH24:MI') AS hora_misa
+      FROM series_intenciones si
+      JOIN intenciones_misa im ON im.serie_intencion_id = si.id
+      WHERE si.estado = 'activa'
+        AND im.estado != 'cancelada'
+        AND im.fecha_programada BETWEEN $1::DATE AND $2::DATE
+      ORDER BY im.fecha_programada, si.id`,
+      [desde, hasta],
+    );
+
+    return response.status(200).json({ intenciones: resultado.rows });
+  } catch (error) {
+    console.error("Error al consultar intenciones:", error.message);
+    return response.status(500).json({
+      error: "No se pudieron consultar las intenciones.",
+    });
+  }
+});
+
+app.post("/intenciones", async (request, response) => {
+  const parsed = parseIntentionInput(request.body);
+
+  if (parsed.error) {
+    return response.status(400).json({ error: parsed.error });
+  }
+
+  const input = parsed.value;
+  let client;
+
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const parroquiaId = await getOrCreateParishId(client);
+    const serie = await client.query(
+      `INSERT INTO series_intenciones (
+        parroquia_id,
+        tipo_intencion,
+        motivo,
+        ofrecida_por,
+        fecha_inicio,
+        cantidad_repeticiones
+      )
+      VALUES ($1, $2, $3, $4, $5, $6)
+      RETURNING id`,
+      [
+        parroquiaId,
+        input.tipo_intencion,
+        input.motivo,
+        input.ofrecida_por,
+        input.fecha_inicio,
+        input.cantidad_repeticiones,
+      ],
+    );
+
+    await insertIntentionDates(client, serie.rows[0].id, input);
+    await client.query("COMMIT");
+
+    return response.status(201).json({
+      mensaje: "Intención guardada correctamente.",
+      serie_intencion_id: serie.rows[0].id,
+    });
+  } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir la intención:", rollbackError.message);
+      });
+    }
+
+    console.error("Error al guardar intención:", error.message);
+    return response.status(500).json({
+      error: "No se pudo guardar la intención.",
+    });
+  } finally {
+    client?.release();
+  }
+});
+
+app.put("/intenciones/:id", async (request, response) => {
+  const serieId = Number(request.params.id);
+  const parsed = parseIntentionInput(request.body);
+
+  if (!Number.isSafeInteger(serieId) || serieId < 1) {
+    return response.status(400).json({ error: "El ID de la intención no es válido." });
+  }
+
+  if (parsed.error) {
+    return response.status(400).json({ error: parsed.error });
+  }
+
+  const input = parsed.value;
+  let client;
+
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const serie = await client.query(
+      `UPDATE series_intenciones
+       SET tipo_intencion = $2,
+           motivo = $3,
+           ofrecida_por = $4,
+           fecha_inicio = $5,
+           cantidad_repeticiones = $6,
+           actualizado_en = NOW()
+       WHERE id = $1 AND estado = 'activa'
+       RETURNING id`,
+      [
+        serieId,
+        input.tipo_intencion,
+        input.motivo,
+        input.ofrecida_por,
+        input.fecha_inicio,
+        input.cantidad_repeticiones,
+      ],
+    );
+
+    if (serie.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return response.status(404).json({ error: "No se encontró la intención." });
+    }
+
+    const existingDates = await client.query(
+      `SELECT estado
+       FROM intenciones_misa
+       WHERE serie_intencion_id = $1
+       ORDER BY fecha_programada`,
+      [serieId],
+    );
+
+    await client.query(
+      "DELETE FROM intenciones_misa WHERE serie_intencion_id = $1",
+      [serieId],
+    );
+    await insertIntentionDates(
+      client,
+      serieId,
+      input,
+      existingDates.rows.map((row) => row.estado),
+    );
+    await client.query("COMMIT");
+
+    return response.status(200).json({ mensaje: "Intención actualizada correctamente." });
+  } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir la actualización:", rollbackError.message);
+      });
+    }
+
+    console.error("Error al actualizar intención:", error.message);
+    return response.status(500).json({
+      error: "No se pudo actualizar la intención.",
+    });
+  } finally {
+    client?.release();
+  }
+});
+
+app.delete("/intenciones/:id", async (request, response) => {
+  const serieId = Number(request.params.id);
+
+  if (!Number.isSafeInteger(serieId) || serieId < 1) {
+    return response.status(400).json({ error: "El ID de la intención no es válido." });
+  }
+
+  try {
+    const resultado = await pool.query(
+      `DELETE FROM series_intenciones
+       WHERE id = $1
+       RETURNING id`,
+      [serieId],
+    );
+
+    if (resultado.rowCount === 0) {
+      return response.status(404).json({ error: "No se encontró la intención." });
+    }
+
+    return response.status(200).json({ mensaje: "Intención eliminada correctamente." });
+  } catch (error) {
+    console.error("Error al eliminar intención:", error.message);
+    return response.status(500).json({
+      error: "No se pudo eliminar la intención.",
     });
   }
 });

@@ -7,17 +7,22 @@ import {
   FileBarChart,
   History,
   Home,
+  KeyRound,
   LogOut,
   Menu,
   Settings,
   Users,
+  UserPlus,
   X,
 } from "lucide-react";
+import type { AuthUser } from "../../lib/api";
 
 type AppShellProps = {
   children: ReactNode;
   activeView: string;
+  user: AuthUser;
   onNavigate: (view: string) => void;
+  onChangePassword: () => void;
   onLogout: () => void;
 };
 
@@ -26,8 +31,9 @@ const navigation = [
   { id: "feligreses-list", label: "Feligreses", icon: Users },
   { id: "solicitudes", label: "Solicitudes", icon: CalendarDays },
   { id: "agenda", label: "Agenda", icon: CalendarRange },
-  { id: "reportes", label: "Reportes", icon: FileBarChart },
-  { id: "logs", label: "Logs", icon: History },
+  { id: "reportes", label: "Registro por mes", icon: FileBarChart },
+  { id: "logs", label: "Eventos", icon: History },
+  { id: "administracion", label: "Administración", icon: UserPlus },
   { id: "configuracion", label: "Configuración", icon: Settings },
 ];
 
@@ -38,7 +44,14 @@ const sacraments = [
   ["sacramento-matrimonio", "Matrimonio"],
 ];
 
-export default function AppShell({ children, activeView, onNavigate, onLogout }: AppShellProps) {
+export default function AppShell({
+  children,
+  activeView,
+  user,
+  onNavigate,
+  onChangePassword,
+  onLogout,
+}: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sacramentsOpen, setSacramentsOpen] = useState(activeView.startsWith("sacramento"));
   const [accountOpen, setAccountOpen] = useState(false);
@@ -121,16 +134,18 @@ export default function AppShell({ children, activeView, onNavigate, onLogout }:
             </div>
           )}
 
-          {navigation.slice(2).map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => navigate(id)}
-              className={`sidebar-link ${activeView === id ? "sidebar-link-active" : ""}`}
-            >
-              <Icon size={18} />
-              <span>{label}</span>
-            </button>
-          ))}
+          {navigation.slice(2)
+            .filter(({ id }) => id !== "administracion" || user.role === "administrador")
+            .map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => navigate(id)}
+                className={`sidebar-link ${activeView === id ? "sidebar-link-active" : ""}`}
+              >
+                <Icon size={18} />
+                <span>{label}</span>
+              </button>
+            ))}
         </nav>
         <div className="mt-auto pt-8 text-center text-[10px] leading-relaxed text-white/50">
           Sistema de Gestión Parroquial
@@ -153,12 +168,22 @@ export default function AppShell({ children, activeView, onNavigate, onLogout }:
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#002B5C] text-white">
                   <Users size={15} />
                 </span>
-                <span className="hidden sm:inline">Administrador</span>
+                <span className="hidden sm:inline">{user.displayName}</span>
                 <ChevronDown size={14} />
                 <span className="h-2 w-2 rounded-sm bg-green-600" />
               </button>
               {accountOpen && (
-                <div className="absolute right-0 mt-2 w-44 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                <div className="absolute right-0 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                  <button
+                    onClick={() => {
+                      setAccountOpen(false);
+                      onChangePassword();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-slate-100"
+                  >
+                    <KeyRound size={16} />
+                    Cambiar contraseña
+                  </button>
                   <button
                     onClick={() => {
                       setAccountOpen(false);

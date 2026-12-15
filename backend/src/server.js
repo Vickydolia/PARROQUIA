@@ -1,7 +1,9 @@
 
+import { createHmac, randomUUID } from "node:crypto";
 import cors from "cors";
 import express from "express";
 import pg from "pg";
+import { hashPassword, verifyPassword } from "./passwords.js";
 
 const { Pool } = pg;
 
@@ -26,6 +28,11 @@ if (!["postgres:", "postgresql:"].includes(databaseUrl.protocol)) {
 }
 
 const port = Number(process.env.PORT ?? 3000);
+const sessionSecret = process.env.SESSION_SECRET;
+
+if (!sessionSecret || Buffer.byteLength(sessionSecret) < 32) {
+  throw new Error("SESSION_SECRET debe configurarse con al menos 32 bytes aleatorios.");
+}
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("PORT debe ser un número entero entre 1 y 65535.");
@@ -131,6 +138,207 @@ async function getOrCreateParishId(client) {
   return created.rows[0].id;
 }
 
+function createSessionToken(user) {
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: String(user.id),
+      exp: Date.now() + 8 * 60 * 60 * 1000,
+    }),
+  ).toString("base64url");
+  const signature = createHmac("sha256", sessionSecret).update(payload).digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+function readSessionToken(token) {
+  const [payload, signature, extra] = token.split(".");
+  if (!payload || !signature || extra) return null;
+
+  const expected = createHmac("sha256", sessionSecret).update(payload).digest();
+  let actual;
+  try {
+    actual = Buffer.from(signature, "base64url");
+  } catch {
+    return null;
+  }
+  if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+
+  try {
+    const claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (
+      typeof claims.sub !== "string" ||
+      !/^[1-9]\d*$/.test(claims.sub) ||
+      typeof claims.exp !== "number" ||
+      claims.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return claims;
+  } catch {
+    return null;
+  }
+}
+
+async function ensureInitialAdministrator() {
+  const username = process.env.INITIAL_ADMIN_USERNAME;
+  const displayName = process.env.INITIAL_ADMIN_NAME;
+  const password = process.env.INITIAL_ADMIN_PASSWORD;
+  const email = process.env.INITIAL_ADMIN_EMAIL?.trim() || null;
+  const legacyPasswordAllowed =
+    process.env.ALLOW_LEGACY_ADMIN_PASSWORD === "true" &&
+    username?.trim().toLowerCase() === "parroquia" &&
+    password === "PARROQUIA";
+
+  if (!username && !displayName && !password) {
+    const existingAdministrator = await pool.query(
+      `SELECT 1
+       FROM usuarios
+       WHERE rol = 'administrador'
+         AND esta_activo = TRUE
+         AND parroquia_id = (
+           SELECT id
+           FROM parroquias
+           WHERE LOWER(BTRIM(nombre)) = LOWER($1)
+           ORDER BY id
+           LIMIT 1
+         )
+       LIMIT 1`,
+      ["San Juan Bautista"],
+    );
+    if (existingAdministrator.rowCount > 0) return;
+    throw new Error("Configura INITIAL_ADMIN_USERNAME, INITIAL_ADMIN_NAME e INITIAL_ADMIN_PASSWORD.");
+  }
+  if (!username || !displayName || !password) {
+    throw new Error(
+      "INITIAL_ADMIN_USERNAME, INITIAL_ADMIN_NAME e INITIAL_ADMIN_PASSWORD deben configurarse juntos.",
+    );
+  }
+  if (
+    username.trim().length > 80 ||
+    !/^[a-zA-Z0-9._-]+$/.test(username.trim()) ||
+    displayName.trim().length > 180 ||
+    (password.length < 12 && !legacyPasswordAllowed) ||
+    password.length > 128 ||
+    (email &&
+      (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)))
+  ) {
+    throw new Error("Los datos del administrador inicial no cumplen los requisitos.");
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const parishId = await getOrCreateParishId(client);
+    const existing = await client.query(
+      `SELECT id, rol, esta_activo
+       FROM usuarios
+       WHERE parroquia_id = $1 AND nombre_usuario = $2`,
+      [parishId, username.trim().toLowerCase()],
+    );
+
+    if (existing.rowCount > 0) {
+      if (existing.rows[0].rol !== "administrador" || !existing.rows[0].esta_activo) {
+        throw new Error(
+          "El usuario inicial ya existe pero no es un administrador activo; corrige la cuenta antes de arrancar.",
+        );
+      }
+      if (process.env.INITIAL_ADMIN_RESET_PASSWORD === "true") {
+        await client.query(
+          `UPDATE usuarios
+           SET hash_contrasena = $2, actualizado_en = NOW()
+           WHERE id = $1`,
+          [existing.rows[0].id, await hashPassword(password)],
+        );
+        await client.query(
+          `INSERT INTO registros_auditoria (
+            parroquia_id,
+            accion,
+            tipo_entidad,
+            entidad_id,
+            valores_nuevos
+          )
+          VALUES ($1, 'contrasena_administrador_restablecida', 'usuarios', $2, $3::jsonb)`,
+          [
+            parishId,
+            existing.rows[0].id,
+            JSON.stringify({
+              evento_id: randomUUID(),
+              categoria: "activity",
+              modulo: "Administración",
+              accion: "Contraseña de administrador restablecida",
+              campo: username.trim().toLowerCase(),
+            }),
+          ],
+        );
+      }
+      await client.query("COMMIT");
+      if (legacyPasswordAllowed) {
+        console.warn(
+          "Se habilitó la contraseña inicial temporal PARROQUIA; cámbiala y elimina ALLOW_LEGACY_ADMIN_PASSWORD.",
+        );
+      }
+      return;
+    }
+
+    const created = await client.query(
+      `INSERT INTO usuarios (
+        parroquia_id,
+        nombre_usuario,
+        nombre_visible,
+        correo,
+        hash_contrasena,
+        rol
+      )
+      VALUES ($1, $2, $3, $4, $5, 'administrador')
+      RETURNING id`,
+      [
+        parishId,
+        username.trim().toLowerCase(),
+        displayName.trim(),
+        email,
+        await hashPassword(password),
+      ],
+    );
+    await client.query(
+      `INSERT INTO registros_auditoria (
+        parroquia_id,
+        accion,
+        tipo_entidad,
+        entidad_id,
+        valores_nuevos
+      )
+      VALUES ($1, 'usuario_inicial_creado', 'usuarios', $2, $3::jsonb)`,
+      [
+        parishId,
+        created.rows[0].id,
+        JSON.stringify({
+          evento_id: randomUUID(),
+          categoria: "activity",
+          modulo: "Administración",
+          accion: "Administrador inicial creado",
+          campo: username.trim().toLowerCase(),
+          nombre_usuario: username.trim().toLowerCase(),
+          nombre_visible: displayName.trim(),
+          rol: "administrador",
+        }),
+      ],
+    );
+    await client.query("COMMIT");
+    if (legacyPasswordAllowed) {
+      console.warn(
+        "Se habilitó la contraseña inicial temporal PARROQUIA; cámbiala y elimina ALLOW_LEGACY_ADMIN_PASSWORD.",
+      );
+    }
+    console.log("Se creó el administrador inicial configurado en el entorno.");
+  } catch (error) {
+    await client.query("ROLLBACK").catch((rollbackError) => {
+      console.error("Error al revertir el alta del administrador inicial:", rollbackError.message);
+    });
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function insertIntentionDates(client, seriesId, input, statuses = []) {
   const start = new Date(`${input.fecha_inicio}T00:00:00.000Z`);
 
@@ -180,6 +388,609 @@ app.get("/health/db", async (_request, response) => {
       status: "error",
       database: "unavailable",
     });
+  }
+});
+
+app.post("/auth/login", async (request, response) => {
+  const username =
+    typeof request.body?.username === "string" ? request.body.username.trim().toLowerCase() : "";
+  const password = typeof request.body?.password === "string" ? request.body.password : "";
+
+  if (!username || !password || username.length > 80 || password.length > 128) {
+    return response.status(400).json({ error: "El usuario o la contraseña no son válidos." });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT
+        id::text AS id,
+        parroquia_id::text AS "parishId",
+        nombre_usuario AS username,
+        nombre_visible AS "displayName",
+        correo AS email,
+        rol AS role,
+        hash_contrasena AS "passwordHash"
+      FROM usuarios
+      WHERE nombre_usuario = $1
+        AND esta_activo = TRUE
+        AND parroquia_id = (
+          SELECT id
+          FROM parroquias
+          WHERE LOWER(BTRIM(nombre)) = LOWER($2)
+          ORDER BY id
+          LIMIT 1
+        )`,
+      [username, "San Juan Bautista"],
+    );
+    const user = result.rows[0];
+    if (!user || !(await verifyPassword(password, user.passwordHash))) {
+      return response.status(401).json({ error: "Usuario o contraseña incorrectos." });
+    }
+
+    const { passwordHash, ...publicUser } = user;
+    return response.status(200).json({
+      token: createSessionToken(user),
+      user: publicUser,
+    });
+  } catch (error) {
+    console.error("Error al iniciar sesión:", error.message);
+    return response.status(500).json({ error: "No se pudo iniciar sesión." });
+  }
+});
+
+app.use(async (request, response, next) => {
+  const authorization = request.get("authorization") ?? "";
+  const match = /^Bearer (.+)$/.exec(authorization);
+  const claims = match ? readSessionToken(match[1]) : null;
+  if (!claims) {
+    return response.status(401).json({ error: "La sesión no es válida o expiró." });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT
+        id::text AS id,
+        parroquia_id::text AS "parishId",
+        nombre_usuario AS username,
+        nombre_visible AS "displayName",
+        correo AS email,
+        rol AS role
+      FROM usuarios
+      WHERE id = $1 AND esta_activo = TRUE`,
+      [claims.sub],
+    );
+    if (result.rowCount === 0) {
+      return response.status(401).json({ error: "La cuenta está inactiva o ya no existe." });
+    }
+
+    request.user = result.rows[0];
+    return next();
+  } catch (error) {
+    console.error("Error al validar la sesión:", error.message);
+    return response.status(500).json({ error: "No se pudo validar la sesión." });
+  }
+});
+
+function requireAdministrator(request, response, next) {
+  if (request.user.role !== "administrador") {
+    return response.status(403).json({ error: "Se requieren permisos de administrador." });
+  }
+  return next();
+}
+
+function requireOperator(request, response, next) {
+  if (request.user.role === "consulta") {
+    return response.status(403).json({ error: "Tu cuenta solo tiene permisos de consulta." });
+  }
+  return next();
+}
+
+app.post("/auth/change-password", async (request, response) => {
+  const { currentPassword, newPassword } = request.body ?? {};
+  if (
+    typeof currentPassword !== "string" ||
+    !currentPassword ||
+    typeof newPassword !== "string" ||
+    newPassword.length < 12 ||
+    newPassword.length > 128 ||
+    newPassword === currentPassword
+  ) {
+    return response.status(400).json({
+      error: "La nueva contraseña debe tener entre 12 y 128 caracteres y ser diferente a la actual.",
+    });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const account = await client.query(
+      `SELECT hash_contrasena
+       FROM usuarios
+       WHERE id = $1 AND parroquia_id = $2 AND esta_activo = TRUE`,
+      [request.user.id, request.user.parishId],
+    );
+    if (
+      account.rowCount === 0 ||
+      !(await verifyPassword(currentPassword, account.rows[0].hash_contrasena))
+    ) {
+      await client.query("ROLLBACK");
+      return response.status(401).json({ error: "La contraseña actual es incorrecta." });
+    }
+
+    await client.query(
+      `UPDATE usuarios
+       SET hash_contrasena = $2, actualizado_en = NOW()
+       WHERE id = $1`,
+      [request.user.id, await hashPassword(newPassword)],
+    );
+    await client.query(
+      `INSERT INTO registros_auditoria (
+        parroquia_id,
+        usuario_id,
+        accion,
+        tipo_entidad,
+        entidad_id,
+        valores_nuevos
+      )
+      VALUES ($1, $2, 'contrasena_cambiada', 'usuarios', $2, $3::jsonb)`,
+      [
+        request.user.parishId,
+        request.user.id,
+        JSON.stringify({
+          evento_id: randomUUID(),
+          categoria: "activity",
+          modulo: "Administración",
+          accion: "Contraseña actualizada",
+          campo: request.user.username,
+        }),
+      ],
+    );
+    await client.query("COMMIT");
+    return response.status(200).json({ message: "La contraseña se actualizó correctamente." });
+  } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir el cambio de contraseña:", rollbackError.message);
+      });
+    }
+    console.error("Error al cambiar contraseña:", error.message);
+    return response.status(500).json({ error: "No se pudo cambiar la contraseña." });
+  } finally {
+    client?.release();
+  }
+});
+
+app.get("/eventos", async (request, response) => {
+  const requestedLimit = Number(request.query.limit ?? 1000);
+  if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 1000) {
+    return response.status(400).json({
+      error: "El límite debe ser un número entero entre 1 y 1000.",
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT
+        ocurrido_en AS "occurredAt",
+        valores_nuevos->>'evento_id' AS id,
+        COALESCE(valores_nuevos->>'categoria', 'activity') AS category,
+        COALESCE(valores_nuevos->>'modulo', tipo_entidad) AS module,
+        COALESCE(valores_nuevos->>'accion', accion) AS action,
+        valores_nuevos->>'campo' AS field
+      FROM registros_auditoria
+      WHERE parroquia_id = $2
+        AND valores_nuevos ? 'evento_id'
+      ORDER BY ocurrido_en DESC, id
+      LIMIT $1`,
+      [requestedLimit, request.user.parishId],
+    );
+
+    return response.status(200).json({
+      events: result.rows.map(({ field, ...event }) => ({
+        ...event,
+        ...(field ? { field } : {}),
+      })),
+    });
+  } catch (error) {
+    console.error("Error al consultar eventos:", error.message);
+    return response.status(500).json({
+      error: "No se pudieron consultar los eventos.",
+    });
+  }
+});
+
+app.post("/eventos", async (request, response) => {
+  const events = request.body?.events;
+  const categories = ["activity", "field", "record"];
+
+  if (!Array.isArray(events) || events.length < 1 || events.length > 100) {
+    return response.status(400).json({
+      error: "Debe enviar entre 1 y 100 eventos.",
+    });
+  }
+
+  for (const event of events) {
+    if (
+      !event ||
+      typeof event.id !== "string" ||
+      !event.id.trim() ||
+      event.id.length > 80 ||
+      typeof event.occurredAt !== "string" ||
+      Number.isNaN(Date.parse(event.occurredAt)) ||
+      !categories.includes(event.category) ||
+      typeof event.module !== "string" ||
+      !event.module.trim() ||
+      event.module.length > 100 ||
+      typeof event.action !== "string" ||
+      !event.action.trim() ||
+      event.action.length > 80 ||
+      (event.field !== undefined &&
+        event.field !== null &&
+        (typeof event.field !== "string" || event.field.length > 100))
+    ) {
+      return response.status(400).json({
+        error: "Uno o más eventos tienen un formato no válido.",
+      });
+    }
+  }
+
+  const uniqueEvents = [...new Map(events.map((event) => [event.id, event])).values()];
+
+  try {
+    const client = await pool.connect();
+    let result;
+    try {
+      await client.query("BEGIN");
+      result = await client.query(
+        `INSERT INTO registros_auditoria (
+          parroquia_id,
+          usuario_id,
+          accion,
+          tipo_entidad,
+          valores_nuevos,
+          ocurrido_en
+        )
+        SELECT $1, $2, event.action, event.module, jsonb_build_object(
+          'evento_id', event.id,
+          'categoria', event.category,
+          'campo', event.field
+        ), event.occurred_at
+        FROM jsonb_to_recordset($3::jsonb) AS event(
+          id text,
+          occurred_at timestamptz,
+          category text,
+          module text,
+          action text,
+          field text
+        )
+        ON CONFLICT DO NOTHING`,
+        [
+          request.user.parishId,
+          request.user.id,
+          JSON.stringify(
+            uniqueEvents.map((event) => ({
+              id: event.id.trim(),
+              occurred_at: event.occurredAt,
+              category: event.category,
+              module: event.module.trim(),
+              action: event.action.trim(),
+              field: event.field?.trim() || null,
+            })),
+          ),
+        ],
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir el guardado de eventos:", rollbackError.message);
+      });
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    return response.status(201).json({ saved: result.rowCount });
+  } catch (error) {
+    console.error("Error al guardar eventos:", error.message);
+    return response.status(500).json({
+      error: "No se pudieron guardar los eventos.",
+    });
+  }
+});
+
+app.get("/usuarios", requireAdministrator, async (request, response) => {
+  try {
+    const result = await pool.query(
+      `SELECT
+        id::text AS id,
+        nombre_usuario AS username,
+        nombre_visible AS "displayName",
+        correo AS email,
+        rol AS role,
+        esta_activo AS active,
+        creado_en AS "createdAt",
+        actualizado_en AS "updatedAt"
+      FROM usuarios
+      WHERE parroquia_id = $1
+      ORDER BY nombre_visible, nombre_usuario`,
+      [request.user.parishId],
+    );
+    return response.status(200).json({ users: result.rows });
+  } catch (error) {
+    console.error("Error al consultar usuarios:", error.message);
+    return response.status(500).json({ error: "No se pudieron consultar los usuarios." });
+  }
+});
+
+app.post("/usuarios", requireAdministrator, async (request, response) => {
+  const { username, displayName, email, password, role } = request.body ?? {};
+  const normalizedUsername = typeof username === "string" ? username.trim().toLowerCase() : "";
+  const normalizedName = typeof displayName === "string" ? displayName.trim() : "";
+  const normalizedEmail = typeof email === "string" ? email.trim() : "";
+  const allowedRoles = ["administrador", "operador", "consulta"];
+
+  if (
+    !/^[a-zA-Z0-9._-]{3,80}$/.test(normalizedUsername) ||
+    !normalizedName ||
+    normalizedName.length > 180 ||
+    (email !== undefined && email !== null && typeof email !== "string") ||
+    (normalizedEmail &&
+      (normalizedEmail.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail))) ||
+    typeof password !== "string" ||
+    password.length < 12 ||
+    password.length > 128 ||
+    !allowedRoles.includes(role)
+  ) {
+    return response.status(400).json({
+      error:
+        "Verifica los datos: usuario (3-80 caracteres), nombre, correo válido, contraseña (12-128 caracteres) y rol.",
+    });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const created = await client.query(
+      `INSERT INTO usuarios (
+        parroquia_id,
+        nombre_usuario,
+        nombre_visible,
+        correo,
+        hash_contrasena,
+        rol
+      )
+      VALUES ($1, $2, $3, $4, $5, $6)
+      RETURNING
+        id::text AS id,
+        nombre_usuario AS username,
+        nombre_visible AS "displayName",
+        correo AS email,
+        rol AS role,
+        esta_activo AS active,
+        creado_en AS "createdAt",
+        actualizado_en AS "updatedAt"`,
+      [
+        request.user.parishId,
+        normalizedUsername,
+        normalizedName,
+        normalizedEmail || null,
+        await hashPassword(password),
+        role,
+      ],
+    );
+    const user = created.rows[0];
+    await client.query(
+      `INSERT INTO registros_auditoria (
+        parroquia_id,
+        usuario_id,
+        accion,
+        tipo_entidad,
+        entidad_id,
+        valores_nuevos
+      )
+      VALUES ($1, $2, 'usuario_creado', 'usuarios', $3, $4::jsonb)`,
+      [
+        request.user.parishId,
+        request.user.id,
+        user.id,
+        JSON.stringify({
+          evento_id: randomUUID(),
+          categoria: "activity",
+          modulo: "Administración",
+          accion: "Usuario creado",
+          campo: user.username,
+          nombre_usuario: user.username,
+          nombre_visible: user.displayName,
+          correo: user.email,
+          rol: user.role,
+        }),
+      ],
+    );
+    await client.query("COMMIT");
+    return response.status(201).json({ user });
+  } catch (error) {
+    await client.query("ROLLBACK").catch((rollbackError) => {
+      console.error("Error al revertir el alta de usuario:", rollbackError.message);
+    });
+    if (error.code === "23505") {
+      return response.status(409).json({ error: "Ese nombre de usuario ya está registrado." });
+    }
+    console.error("Error al crear usuario:", error.message);
+    return response.status(500).json({ error: "No se pudo crear el usuario." });
+  } finally {
+    client?.release();
+  }
+});
+
+app.patch("/usuarios/:id", requireAdministrator, async (request, response) => {
+  const { username, displayName, email, password, role, active } = request.body ?? {};
+  const userId = request.params.id;
+  const normalizedUsername = typeof username === "string" ? username.trim().toLowerCase() : "";
+  const normalizedName = typeof displayName === "string" ? displayName.trim() : "";
+  const normalizedEmail = typeof email === "string" ? email.trim() : "";
+  const allowedRoles = ["administrador", "operador", "consulta"];
+
+  if (
+    !/^[1-9]\d*$/.test(userId) ||
+    !/^[a-zA-Z0-9._-]{3,80}$/.test(normalizedUsername) ||
+    !normalizedName ||
+    normalizedName.length > 180 ||
+    (email !== undefined && email !== null && typeof email !== "string") ||
+    (normalizedEmail &&
+      (normalizedEmail.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail))) ||
+    (password !== undefined &&
+      (typeof password !== "string" ||
+        (password.length > 0 && (password.length < 12 || password.length > 128)))) ||
+    !allowedRoles.includes(role) ||
+    typeof active !== "boolean"
+  ) {
+    return response.status(400).json({
+      error:
+        "Verifica los datos: usuario (3-80 caracteres), nombre, correo válido, contraseña (12-128 caracteres si se cambia), rol y estado.",
+    });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+    await client.query("SELECT id FROM parroquias WHERE id = $1 FOR UPDATE", [
+      request.user.parishId,
+    ]);
+
+    const existingResult = await client.query(
+      `SELECT
+        id::text AS id,
+        nombre_usuario AS username,
+        nombre_visible AS "displayName",
+        correo AS email,
+        rol AS role,
+        esta_activo AS active
+      FROM usuarios
+      WHERE id = $1 AND parroquia_id = $2
+      FOR UPDATE`,
+      [userId, request.user.parishId],
+    );
+    if (existingResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return response.status(404).json({ error: "No se encontró esa cuenta." });
+    }
+
+    const existing = existingResult.rows[0];
+    const isChangingOwnPrivileges = existing.id === request.user.id && (
+      !active || role !== "administrador"
+    );
+    if (isChangingOwnPrivileges) {
+      await client.query("ROLLBACK");
+      return response.status(400).json({
+        error: "No puedes desactivar ni quitar el rol de administrador de tu propia cuenta.",
+      });
+    }
+
+    const isRemovingActiveAdministrator =
+      existing.role === "administrador" &&
+      existing.active &&
+      (!active || role !== "administrador");
+    if (isRemovingActiveAdministrator) {
+      const otherAdministrators = await client.query(
+        `SELECT COUNT(*)::int AS count
+         FROM usuarios
+         WHERE parroquia_id = $1
+           AND id <> $2
+           AND rol = 'administrador'
+           AND esta_activo = TRUE`,
+        [request.user.parishId, userId],
+      );
+      if (otherAdministrators.rows[0].count === 0) {
+        await client.query("ROLLBACK");
+        return response.status(409).json({
+          error: "Debe permanecer al menos un administrador activo para esta parroquia.",
+        });
+      }
+    }
+
+    const passwordHash = password ? await hashPassword(password) : null;
+    const updatedResult = await client.query(
+      `UPDATE usuarios
+       SET nombre_usuario = $3,
+           nombre_visible = $4,
+           correo = $5,
+           rol = $6,
+           esta_activo = $7,
+           hash_contrasena = COALESCE($8, hash_contrasena),
+           actualizado_en = NOW()
+       WHERE id = $1 AND parroquia_id = $2
+       RETURNING
+         id::text AS id,
+         nombre_usuario AS username,
+         nombre_visible AS "displayName",
+         correo AS email,
+         rol AS role,
+         esta_activo AS active,
+         creado_en AS "createdAt",
+         actualizado_en AS "updatedAt"`,
+      [
+        userId,
+        request.user.parishId,
+        normalizedUsername,
+        normalizedName,
+        normalizedEmail || null,
+        role,
+        active,
+        passwordHash,
+      ],
+    );
+    const user = updatedResult.rows[0];
+    await client.query(
+      `INSERT INTO registros_auditoria (
+        parroquia_id,
+        usuario_id,
+        accion,
+        tipo_entidad,
+        entidad_id,
+        valores_anteriores,
+        valores_nuevos
+      )
+      VALUES ($1, $2, 'usuario_actualizado', 'usuarios', $3, $4::jsonb, $5::jsonb)`,
+      [
+        request.user.parishId,
+        request.user.id,
+        user.id,
+        JSON.stringify(existing),
+        JSON.stringify({
+          evento_id: randomUUID(),
+          categoria: "activity",
+          modulo: "Administración",
+          accion: "Usuario actualizado",
+          campo: user.username,
+          nombre_usuario: user.username,
+          nombre_visible: user.displayName,
+          correo: user.email,
+          rol: user.role,
+          activo: user.active,
+          contrasena_restablecida: Boolean(passwordHash),
+        }),
+      ],
+    );
+    await client.query("COMMIT");
+    return response.status(200).json({ user });
+  } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir la actualización del usuario:", rollbackError.message);
+      });
+    }
+    if (error.code === "23505") {
+      return response.status(409).json({ error: "Ese nombre de usuario ya está registrado." });
+    }
+    console.error("Error al actualizar usuario:", error.message);
+    return response.status(500).json({ error: "No se pudo actualizar el usuario." });
+  } finally {
+    client?.release();
   }
 });
 
@@ -302,7 +1113,7 @@ app.get("/intenciones", async (request, response) => {
   }
 });
 
-app.post("/intenciones", async (request, response) => {
+app.post("/intenciones", requireOperator, async (request, response) => {
   const parsed = parseIntentionInput(request.body);
 
   if (parsed.error) {
@@ -361,7 +1172,7 @@ app.post("/intenciones", async (request, response) => {
   }
 });
 
-app.put("/intenciones/:id", async (request, response) => {
+app.put("/intenciones/:id", requireOperator, async (request, response) => {
   const serieId = Number(request.params.id);
   const parsed = parseIntentionInput(request.body);
 
@@ -442,7 +1253,7 @@ app.put("/intenciones/:id", async (request, response) => {
   }
 });
 
-app.delete("/intenciones/:id", async (request, response) => {
+app.delete("/intenciones/:id", requireOperator, async (request, response) => {
   const serieId = Number(request.params.id);
 
   if (!Number.isSafeInteger(serieId) || serieId < 1) {
@@ -470,7 +1281,7 @@ app.delete("/intenciones/:id", async (request, response) => {
   }
 });
 
-app.post("/sacramentos", async (request, response) => {
+app.post("/sacramentos", requireOperator, async (request, response) => {
   const {
     tipo_sacramento,
     feligres_id,
@@ -750,6 +1561,8 @@ app.use((_request, response) => {
     error: "Ruta no encontrada.",
   });
 });
+
+await ensureInitialAdministrator();
 
 const server = app.listen(port, "0.0.0.0", () => {
   console.log(`API parroquial escuchando en el puerto ${port}.`);

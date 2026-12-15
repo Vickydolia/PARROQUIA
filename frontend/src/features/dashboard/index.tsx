@@ -1,4 +1,29 @@
 import { Baby, BookOpen, Church, Cross, HeartHandshake, TrendingUp, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { getAppEvents, subscribeToAppEvents, type AppEvent } from "../../lib/events";
+
+const chartMonths = [
+  "Ene",
+  "Feb",
+  "Mar",
+  "Abr",
+  "May",
+  "Jun",
+  "Jul",
+  "Ago",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dic",
+];
+
+function getEventYear(value: string) {
+  return new Date(value).getFullYear();
+}
+
+function formatRecordCount(count: number) {
+  return `${count} ${count === 1 ? "registro" : "registros"}`;
+}
 
 type DashboardProps = {
   onNavigate: (view: string) => void;
@@ -56,6 +81,54 @@ const cardClasses = {
 };
 
 function Dashboard({ onNavigate }: DashboardProps) {
+  const currentYear = new Date().getFullYear();
+  const [year, setYear] = useState(currentYear);
+  const [events, setEvents] = useState<AppEvent[]>(() => getAppEvents());
+
+  useEffect(
+    () =>
+      subscribeToAppEvents(
+        () => setEvents(getAppEvents()),
+        (message) => console.error(message),
+      ),
+    [],
+  );
+
+  const registeredEvents = useMemo(
+    () => events.filter((event) => event.category === "record"),
+    [events],
+  );
+  const yearOptions = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...Array.from({ length: 5 }, (_, index) => currentYear - 4 + index),
+          ...registeredEvents.map((event) => getEventYear(event.occurredAt)),
+        ]),
+      ].sort((left, right) => left - right),
+    [currentYear, registeredEvents],
+  );
+  const monthlyCounts = useMemo(
+    () =>
+      chartMonths.map((label, month) => ({
+        label,
+        count: registeredEvents.filter((event) => {
+          const date = new Date(event.occurredAt);
+          return date.getFullYear() === year && date.getMonth() === month;
+        }).length,
+      })),
+    [registeredEvents, year],
+  );
+  const chartMax = Math.max(1, ...monthlyCounts.map(({ count }) => count));
+  const chartPoints = monthlyCounts.map(({ label, count }, index) => ({
+    label,
+    count,
+    x: 25 + (830 / (monthlyCounts.length - 1)) * index,
+    y: 160 - (count / chartMax) * 125,
+  }));
+  const linePath = chartPoints.map(({ x, y }, index) => `${index ? "L" : "M"}${x} ${y}`).join(" ");
+  const areaPath = `${linePath} L855 180 L25 180 Z`;
+
   return (
     <section className="mx-auto w-full max-w-[1180px] px-4 py-7 sm:px-7">
       <div className="mb-7">
@@ -111,23 +184,27 @@ function Dashboard({ onNavigate }: DashboardProps) {
             <h2 className="text-[17px] font-bold">Registros por mes</h2>
           </div>
           <div className="flex gap-1 text-[11px] font-semibold">
-            {["2022", "2023", "2024", "2025", "2026"].map((year) => (
-              <span
-                key={year}
-                className={`rounded-full px-3 py-1 ${
-                  year === "2026" ? "bg-[#FEEB75] text-[#002B5C]" : "bg-white/15"
-                }`}
-              >
-                {year}
+            {yearOptions.map((option) => (
+              <span key={option}>
+                <button
+                  type="button"
+                  aria-pressed={year === option}
+                  onClick={() => setYear(option)}
+                  className={`rounded-full px-3 py-1 ${
+                    year === option ? "bg-[#FEEB75] text-[#002B5C]" : "bg-white/15"
+                  }`}
+                >
+                  {option}
+                </button>
               </span>
             ))}
           </div>
         </div>
         <div className="relative h-[255px] px-5 pb-5 pt-7 sm:px-9">
           <div className="absolute inset-x-9 top-7 bottom-12 flex flex-col justify-between text-[10px] text-slate-400">
-            {[50, 40, 30, 20, 10].map((value) => (
-              <div key={value} className="flex items-center gap-3">
-                <span className="w-5 text-right">{value}</span>
+            {[100, 75, 50, 25, 0].map((percentage) => (
+              <div key={percentage} className="flex items-center gap-3">
+                <span className="w-5 text-right">{Math.round((chartMax * percentage) / 100)}</span>
                 <span className="h-px flex-1 bg-slate-200" />
               </div>
             ))}
@@ -144,34 +221,33 @@ function Dashboard({ onNavigate }: DashboardProps) {
                 <stop offset="100%" stopColor="#4FA3E3" stopOpacity="0" />
               </linearGradient>
             </defs>
+            <path d={areaPath} fill="url(#dashboard-area)" />
             <path
-              d="M25 158 L100 148 L175 151 L250 127 L325 135 L400 112 L475 105 L550 79 L625 85 L700 48 L775 36 L855 31 L855 180 L25 180 Z"
-              fill="url(#dashboard-area)"
-            />
-            <path
-              d="M25 158 L100 148 L175 151 L250 127 L325 135 L400 112 L475 105 L550 79 L625 85 L700 48 L775 36 L855 31"
+              d={linePath}
               fill="none"
               stroke="#0F5CA9"
               strokeLinecap="round"
               strokeLinejoin="round"
               strokeWidth="4"
             />
-            {[
-              ["25", "158"],
-              ["250", "127"],
-              ["475", "105"],
-              ["700", "48"],
-              ["855", "31"],
-            ].map(([cx, cy]) => (
-              <circle key={`${cx}-${cy}`} cx={cx} cy={cy} fill="#0F5CA9" r="5" />
+            {chartPoints.map(({ label, count, x, y }) => (
+              <circle key={label} cx={x} cy={y} fill="#0F5CA9" r="4">
+                <title>{`${label}: ${formatRecordCount(count)}`}</title>
+              </circle>
             ))}
           </svg>
           <div className="absolute inset-x-12 bottom-3 flex justify-between text-[10px] font-semibold text-slate-500">
-            {["Ene", "Mar", "May", "Jul", "Sep", "Nov", "Dic"].map((month) => (
-              <span key={month}>{month}</span>
-            ))}
+            {chartMonths
+              .filter((_, index) => index % 2 === 0 || index === chartMonths.length - 1)
+              .map((month) => (
+                <span key={month}>{month}</span>
+              ))}
           </div>
         </div>
+        <p className="px-6 pb-4 text-center text-[11px] text-slate-500">
+          {monthlyCounts.reduce((sum, item) => sum + item.count, 0)} registros capturados en {year}{" "}
+          en este navegador
+        </p>
       </article>
     </section>
   );

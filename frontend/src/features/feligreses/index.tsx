@@ -20,6 +20,7 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
+import { recordEvent, recordFieldChange } from "../../lib/events";
 
 type Mode = "list" | "profile" | "edit" | "new";
 
@@ -418,7 +419,10 @@ return person.lastNames.toLowerCase().includes(needle);
                       <button
                         type="button"
                         aria-label={`Eliminar ${person.names} ${person.lastNames}`}
-                        onClick={onDelete}
+                        onClick={() => {
+                          recordEvent("activity", "Feligreses", "Solicitud de eliminación");
+                          onDelete();
+                        }}
                         className="flex size-7 items-center justify-center rounded-full bg-[#CF3D32] text-white"
                       >
                         <Trash2 size={14} />
@@ -696,6 +700,11 @@ function FormView({
           },
     };
 
+  recordEvent(
+    "record",
+    "Feligreses",
+    editing ? "Registro de feligrés actualizado" : "Registro de feligrés creado",
+  );
   onUpdatePerson(updatedPerson);
   onSaveObservations(updatedPerson.observations);
   onSaved();
@@ -730,6 +739,7 @@ function FormView({
 
       <form
         onSubmit={submit}
+        onChangeCapture={(event) => recordFieldChange(event.currentTarget, "Feligreses", event.target)}
         className="rounded-[22px] border border-[#C6D4DF] bg-white/80 p-6 shadow-sm"
       >
         <h2 className="mb-6 text-[16px] font-bold text-[#0F5CA9]">Datos personales</h2>

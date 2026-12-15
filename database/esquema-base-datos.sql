@@ -173,6 +173,9 @@ CREATE INDEX IF NOT EXISTS idx_intenciones_misa_fecha
     ON intenciones_misa (fecha_programada, estado);
 CREATE INDEX IF NOT EXISTS idx_registros_auditoria_parroquia_fecha
     ON registros_auditoria (parroquia_id, ocurrido_en DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_registros_auditoria_evento_id
+    ON registros_auditoria (parroquia_id, (valores_nuevos->>'evento_id'))
+    WHERE valores_nuevos ? 'evento_id';
 
 -- Vista para alimentar los indicadores generales del panel principal.
 CREATE OR REPLACE VIEW resumen_panel_parroquia AS

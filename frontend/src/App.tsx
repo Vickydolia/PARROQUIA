@@ -205,8 +205,12 @@ export default function App() {
   );
 
   const closeModal = () => {
-    setModal(null);
-    resetInactivity();
+      setModal(null);
+      resetInactivity();
+
+      if (view === "feligreses-edit") {
+        setView("feligreses-list");
+      }
   };
 
   const navigate = (requested: string) => {

@@ -35,6 +35,13 @@ export default defineConfig(({ mode }) => {
       host: process.env.FIGMA_DEV_SERVER_HOST || "0.0.0.0",
       port: parseInt(process.env.PORT || "8443"),
       strictPort: true,
+      proxy: {
+        "/api": {
+          target: "https://parroquia-backend-okg5.onrender.com",
+          changeOrigin: true,
+          rewrite: (requestPath) => requestPath.replace(/^\/api/, ""),
+        },
+      },
       watch: {
         ignored: ["**/.figma/**"],
       },

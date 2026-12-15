@@ -62,8 +62,20 @@ try {
           AND table_name = 'resumen_panel_parroquia'
      ) AS exists`,
   );
+  const auditEventIndex = await client.query(
+    `SELECT EXISTS (
+       SELECT 1
+         FROM pg_indexes
+        WHERE schemaname = 'public'
+          AND indexname = 'idx_registros_auditoria_evento_id'
+     ) AS exists`,
+  );
 
-  if (tables.rowCount !== expectedTables.length || !view.rows[0].exists) {
+  if (
+    tables.rowCount !== expectedTables.length ||
+    !view.rows[0].exists ||
+    !auditEventIndex.rows[0].exists
+  ) {
     throw new Error("La verificación del esquema no encontró todos los objetos esperados.");
   }
 

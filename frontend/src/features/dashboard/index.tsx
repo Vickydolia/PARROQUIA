@@ -1,6 +1,6 @@
 import { Baby, BookOpen, Church, Cross, HeartHandshake, TrendingUp, Users } from "lucide-react";
 import { useEffect, useState } from "react";
-import { API_URL } from "../../services/api";
+import { API_URL } from "../../lib/api";
 
 type DashboardProps = {
   onNavigate: (view: string) => void;

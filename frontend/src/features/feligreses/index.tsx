@@ -21,8 +21,8 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
-import { API_URL } from "../../lib/api";
-
+import { recordEvent, recordFieldChange } from "../../lib/events";
+import { apiFetch } from "../../lib/api";
 
 type Mode = "list" | "profile" | "edit" | "new";
 
@@ -156,23 +156,17 @@ const parishioners = [
   },
 ];
 
-
 const mapParishioner = (person: any) => ({
   id: String(person.id),
   registrationDate: person.creado_en
     ? new Date(person.creado_en).toLocaleString("es-HN")
-    : person.fecha_registro ?? "",
+    : (person.fecha_registro ?? ""),
   names: person.nombres ?? "",
   lastNames: person.apellidos ?? "",
   dni: person.numero_identidad ?? "",
   birth: person.fecha_nacimiento ?? "",
   civilStatus: person.estado_civil ?? "",
-  sex:
-    person.sexo === "masculino"
-      ? "Hombre"
-      : person.sexo === "femenino"
-        ? "Mujer"
-        : "",
+  sex: person.sexo === "masculino" ? "Hombre" : person.sexo === "femenino" ? "Mujer" : "",
   status: person.estado === "inactivo" ? "Inactivo" : "Activo",
   phone: person.telefono ?? "",
   emergencyPhone: person.telefono_emergencia ?? "",
@@ -186,7 +180,6 @@ const mapParishioner = (person: any) => ({
     matrimonio: { registered: false, date: "" },
   },
 });
-
 
 const fields = [
   { label: "Nombres", name: "names", placeholder: "María Fernanda" },
@@ -245,7 +238,9 @@ function ParishionerHeader({
             <CircleUserRound size={75} strokeWidth={1.5} />
           </div>
           <div>
-            <h2 className="text-xl font-bold text-[#002B5C]">{person.names} {person.lastNames}</h2>
+            <h2 className="text-xl font-bold text-[#002B5C]">
+              {person.names} {person.lastNames}
+            </h2>
             <span
               className={`mt-1 inline-block rounded-full px-3 py-1 text-[10px] font-bold ${
                 person.status === "Inactivo"
@@ -313,19 +308,16 @@ function ListView({
     return people.filter((person) => {
       if (filter === "dni") return person.dni.includes(needle);
       if (filter === "nombre") {
-  return person.names.toLowerCase().includes(needle);
-}
-return person.lastNames.toLowerCase().includes(needle);
+        return person.names.toLowerCase().includes(needle);
+      }
+      return person.lastNames.toLowerCase().includes(needle);
     });
   }, [filter, people, query]);
   const totalPages = Math.max(1, Math.ceil(results.length / pageSize));
 
   const startIndex = (currentPage - 1) * pageSize;
 
-  const paginatedResults = results.slice(
-    startIndex,
-    startIndex + pageSize
-  );
+  const paginatedResults = results.slice(startIndex, startIndex + pageSize);
 
   const displayedStart = results.length === 0 ? 0 : startIndex + 1;
   const displayedEnd = Math.min(startIndex + pageSize, results.length);
@@ -437,7 +429,9 @@ return person.lastNames.toLowerCase().includes(needle);
                   className="border-b border-[#9EC4E2] text-slate-600 hover:bg-[#EEF6FC]"
                 >
                   <td className="px-4 py-3 text-center">{person.id}</td>
-                  <td className="px-4 py-3 font-semibold text-[#002B5C]">{person.names} {person.lastNames}</td>
+                  <td className="px-4 py-3 font-semibold text-[#002B5C]">
+                    {person.names} {person.lastNames}
+                  </td>
                   <td className="px-4 py-3 text-center">{person.dni}</td>
                   <td className="px-4 py-3 text-center">{person.birth}</td>
                   <td className="px-4 py-3 text-center">
@@ -478,7 +472,10 @@ return person.lastNames.toLowerCase().includes(needle);
                       <button
                         type="button"
                         aria-label={`Eliminar ${person.names} ${person.lastNames}`}
-                        onClick={onDelete}
+                        onClick={() => {
+                          recordEvent("activity", "Feligreses", "Solicitud de eliminación");
+                          onDelete();
+                        }}
                         className="flex size-7 items-center justify-center rounded-full bg-[#CF3D32] text-white"
                       >
                         <Trash2 size={14} />
@@ -659,10 +656,7 @@ function ProfileView({
         backLabel="Volver al listado"
         onBack={() => onNavigate("feligreses-list")}
       />
-      <ParishionerHeader
-  onEdit={() => onNavigate("feligreses-edit")}
-  person={person}
-/>
+      <ParishionerHeader onEdit={() => onNavigate("feligreses-edit")} person={person} />
       <div className="flex overflow-x-auto">
         {tabs.map((item) => {
           const Icon = item.icon;
@@ -696,17 +690,17 @@ function ProfileView({
             <h3 className="mb-6 text-[18px] font-bold text-[#002B5C]">Datos personales</h3>
             <dl className="grid max-w-3xl grid-cols-1 gap-x-12 gap-y-5 sm:grid-cols-2">
               {[
-                  ["Nombres", person.names || "Sin registrar"],
-                  ["Apellidos", person.lastNames || "Sin registrar"],
-                  ["DNI", person.dni || "Sin registrar"],
-                  ["Fecha de nacimiento", person.birth || "Sin registrar"],
-                  ["Sexo", person.sex || "Sin especificar"],
-                  ["Estado civil", person.civilStatus || "Sin especificar"],
-                  ["Teléfono", person.phone || "Sin registrar"],
-                  ["Teléfono de emergencia", person.emergencyPhone || "Sin registrar"],
-                  ["Dirección", person.address || "Sin registrar"],
-                  ["Originario", person.origin || "Sin registrar"],
-                  ["Fecha de registro", person.registrationDate || "Sin registrar"],
+                ["Nombres", person.names || "Sin registrar"],
+                ["Apellidos", person.lastNames || "Sin registrar"],
+                ["DNI", person.dni || "Sin registrar"],
+                ["Fecha de nacimiento", person.birth || "Sin registrar"],
+                ["Sexo", person.sex || "Sin especificar"],
+                ["Estado civil", person.civilStatus || "Sin especificar"],
+                ["Teléfono", person.phone || "Sin registrar"],
+                ["Teléfono de emergencia", person.emergencyPhone || "Sin registrar"],
+                ["Dirección", person.address || "Sin registrar"],
+                ["Originario", person.origin || "Sin registrar"],
+                ["Fecha de registro", person.registrationDate || "Sin registrar"],
               ].map(([label, value]) => (
                 <div key={label} className="border-b border-slate-200 pb-2">
                   <dt className="text-[11px] font-bold text-slate-500">{label}:</dt>
@@ -718,9 +712,7 @@ function ProfileView({
         )}
         {tab === "notes" && (
           <div>
-            <h3 className="mb-5 text-[18px] font-bold text-[#002B5C]">
-              Observaciones
-            </h3>
+            <h3 className="mb-5 text-[18px] font-bold text-[#002B5C]">Observaciones</h3>
 
             <div className="min-h-44 w-full rounded-xl border border-[#9DB5C5] bg-slate-50 p-4 text-sm text-slate-600">
               {person.observations || "No hay observaciones registradas."}
@@ -739,205 +731,130 @@ function FormView({
   onSaveObservations,
   onUpdatePerson,
   person,
-}: Pick<
-  FeligresesProps,
-  "mode" | "onNavigate" | "onSaved"
-> & {
+}: Pick<FeligresesProps, "mode" | "onNavigate" | "onSaved"> & {
   onSaveObservations: (comment: string) => void;
   onUpdatePerson: (updatedPerson: (typeof parishioners)[number]) => void;
   person: (typeof parishioners)[number] | null;
 }) {
   const editing = mode === "edit";
-  
-async function submit(event: FormEvent<HTMLFormElement>) {
-  event.preventDefault();
 
-  const formData = new FormData(event.currentTarget);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
 
-  const updatedPerson = {
-    id: editing && person ? person.id : String(Date.now()),
-    registrationDate: editing && person ? person.registrationDate : getCurrentDateTime(),
-    names: String(formData.get("names") || ""),
-    lastNames: String(formData.get("lastNames") || ""),
-    dni: String(formData.get("dni") || ""),
-    birth: String(formData.get("birth") || ""),
-    civilStatus: String(formData.get("civilStatus") || ""),
-    sex: String(formData.get("sex") || ""),
-    status: String(formData.get("status") || "Activo"),
-    phone: String(formData.get("phone") || ""),
-    emergencyPhone: String(formData.get("emergencyPhone") || ""),
-    address: String(formData.get("address") || ""),
-    origin: String(formData.get("origin") || ""),
-    observations: String(formData.get("observations") || ""),
-    sacraments: editing && person
-      ? person.sacraments
-      : {
-          bautismo: { registered: false, date: "" },
-          primeraComunion: { registered: false, date: "" },
-          confirmacion: { registered: false, date: "" },
-          matrimonio: { registered: false, date: "" },
-        },
-  };
+    const formData = new FormData(event.currentTarget);
+    const updatedPerson = {
+      id: editing && person ? person.id : String(Date.now()),
+      registrationDate: editing && person ? person.registrationDate : getCurrentDateTime(),
+      names: String(formData.get("names") || ""),
+      lastNames: String(formData.get("lastNames") || ""),
+      dni: String(formData.get("dni") || ""),
+      birth: String(formData.get("birth") || ""),
+      civilStatus: String(formData.get("civilStatus") || ""),
+      sex: String(formData.get("sex") || ""),
+      status: String(formData.get("status") || "Activo"),
+      phone: String(formData.get("phone") || ""),
+      emergencyPhone: String(formData.get("emergencyPhone") || ""),
+      address: String(formData.get("address") || ""),
+      origin: String(formData.get("origin") || ""),
+      observations: String(formData.get("observations") || ""),
+      sacraments:
+        editing && person
+          ? person.sacraments
+          : {
+              bautismo: { registered: false, date: "" },
+              primeraComunion: { registered: false, date: "" },
+              confirmacion: { registered: false, date: "" },
+              matrimonio: { registered: false, date: "" },
+            },
+    };
 
-  if (!editing) {
-    const camposFaltantes = [];
+    if (!editing) {
+      const missingFields = [];
+      if (!updatedPerson.dni.trim()) missingFields.push("DNI");
+      if (!updatedPerson.origin.trim()) missingFields.push("Lugar de origen");
+      if (!updatedPerson.sex || updatedPerson.sex === "--- Sin especificar ---") {
+        missingFields.push("Sexo");
+      }
+      if (!updatedPerson.civilStatus || updatedPerson.civilStatus === "--- Sin especificar ---") {
+        missingFields.push("Estado civil");
+      }
 
-    if (!updatedPerson.dni.trim()) camposFaltantes.push("DNI");
-    // if (!updatedPerson.phone.trim()) camposFaltantes.push("Teléfono");
-    if (!updatedPerson.origin.trim()) camposFaltantes.push("Lugar de origen");
-
-    if (
-      !updatedPerson.sex ||
-      updatedPerson.sex === "--- Sin especificar ---"
-    ) {
-      camposFaltantes.push("Sexo");
+      if (missingFields.length > 0) {
+        alert(`Completa los siguientes campos obligatorios: ${missingFields.join(", ")}`);
+        return;
+      }
     }
 
-    if (
-      !updatedPerson.civilStatus ||
-      updatedPerson.civilStatus === "--- Sin especificar ---"
-    ) {
-      camposFaltantes.push("Estado civil");
-    }
-
-    if (camposFaltantes.length > 0) {
-      alert(
-        `Completa los siguientes campos obligatorios: ${camposFaltantes.join(", ")}`
-      );
-      return;
-    }
-  }
-
-  // Conservamos el comportamiento actual de edición.
-  
-  if (editing) {
-    try {
-      const sexo = updatedPerson.sex === "Hombre"
+    const sexo =
+      updatedPerson.sex === "Hombre"
         ? "masculino"
         : updatedPerson.sex === "Mujer"
           ? "femenino"
           : null;
-
-      const estadoCivil = updatedPerson.civilStatus
-        .toLowerCase()
-        .replace("sin especificar", "")
-        .trim();
-
-      const estadoCivilBD = estadoCivil
-        ? sexo === "femenino"
-          ? `${estadoCivil}a`
-          : estadoCivil
-        : null;
-
-        console.log("ID que se actualizará:", updatedPerson.id);
-console.log("Datos que se enviarán:", updatedPerson);
-
-      const respuesta = await fetch(`${API_URL}/feligreses/${updatedPerson.id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          nombres: updatedPerson.names,
-          apellidos: updatedPerson.lastNames,
-          numero_identidad: updatedPerson.dni || null,
-          fecha_nacimiento: updatedPerson.birth || null,
-          sexo,
-          estado_civil: estadoCivilBD,
-          telefono: updatedPerson.phone || null,
-          telefono_emergencia: updatedPerson.emergencyPhone || null,
-          direccion: updatedPerson.address || null,
-          lugar_origen: updatedPerson.origin || null,
-          estado: updatedPerson.status === "Inactivo" ? "inactivo" : "activo",
-          observaciones: updatedPerson.observations || null,
-        }),
-      });
-
-      const datos = await respuesta.json();
-
-      if (!respuesta.ok) {
-        throw new Error(datos.error || "No se pudieron guardar los cambios.");
-      }
-
-      const feligresGuardado = mapParishioner(datos.feligres);
-
-      onUpdatePerson(feligresGuardado);
-      onSaveObservations(feligresGuardado.observations);
-      onSaved();
-    } catch (error) {
-      console.error("Error al modificar feligrés:", error);
-      alert(
-        error instanceof Error
-          ? error.message
-          : "Ocurrió un error al guardar los cambios."
-      );
-    }
-
-    return;
-  }
-
-
-  try {
-    const sexo = updatedPerson.sex === "Hombre"
-      ? "masculino"
-      : updatedPerson.sex === "Mujer"
-        ? "femenino"
-        : null;
-
     const estadoCivil = updatedPerson.civilStatus
       .toLowerCase()
       .replace("sin especificar", "")
       .trim();
-
     const estadoCivilBD = estadoCivil
       ? sexo === "femenino"
         ? `${estadoCivil}a`
         : estadoCivil
       : null;
 
-    const respuesta = await fetch(`${API_URL}/feligreses`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        nombres: updatedPerson.names,
-        apellidos: updatedPerson.lastNames,
-        numero_identidad: updatedPerson.dni || null,
-        fecha_nacimiento: updatedPerson.birth || null,
-        sexo,
-        estado_civil: estadoCivilBD,
-        telefono: updatedPerson.phone || null,
-        telefono_emergencia: updatedPerson.emergencyPhone || null,
-        direccion: updatedPerson.address || null,
-        lugar_origen: updatedPerson.origin || null,
-        estado: updatedPerson.status === "Inactivo" ? "inactivo" : "activo",
-        observaciones: updatedPerson.observations || null,
-      }),
-    });
+    try {
+      const respuesta = await apiFetch(
+        editing ? `/feligreses/${encodeURIComponent(updatedPerson.id)}` : "/feligreses",
+        {
+          method: editing ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            nombres: updatedPerson.names,
+            apellidos: updatedPerson.lastNames,
+            numero_identidad: updatedPerson.dni || null,
+            fecha_nacimiento: updatedPerson.birth || null,
+            sexo,
+            estado_civil: estadoCivilBD,
+            telefono: updatedPerson.phone || null,
+            telefono_emergencia: updatedPerson.emergencyPhone || null,
+            direccion: updatedPerson.address || null,
+            lugar_origen: updatedPerson.origin || null,
+            estado: updatedPerson.status === "Inactivo" ? "inactivo" : "activo",
+            observaciones: updatedPerson.observations || null,
+          }),
+        },
+      );
+      const datos = await respuesta.json();
+      if (!respuesta.ok) {
+        throw new Error(
+          datos.error ||
+            (editing ? "No se pudieron guardar los cambios." : "No se pudo registrar el feligrés."),
+        );
+      }
 
-    const datos = await respuesta.json();
-
-    if (!respuesta.ok) {
-      throw new Error(datos.error || "No se pudo registrar el feligrés.");
+      const savedPerson = mapParishioner(datos.feligres);
+      recordEvent(
+        "record",
+        "Feligreses",
+        editing ? "Registro de feligrés actualizado" : "Registro de feligrés creado",
+      );
+      onUpdatePerson(savedPerson);
+      onSaveObservations(savedPerson.observations);
+      onSaved();
+      if (!editing) onNavigate("feligreses-profile");
+    } catch (error) {
+      console.error(
+        editing ? "Error al modificar feligrés:" : "Error al registrar feligrés:",
+        error,
+      );
+      alert(
+        error instanceof Error
+          ? error.message
+          : editing
+            ? "Ocurrió un error al guardar los cambios."
+            : "Ocurrió un error al registrar el feligrés.",
+      );
     }
-
-    const feligresGuardado = mapParishioner(datos.feligres);
-
-    onUpdatePerson(feligresGuardado);
-    onSaveObservations(feligresGuardado.observations);
-    onSaved();
-    onNavigate("feligreses-profile");
-
-  } catch (error) {
-    console.error("Error al registrar feligrés:", error);
-    alert(
-      error instanceof Error
-        ? error.message
-        : "Ocurrió un error al registrar el feligrés."
-    );
   }
-}
   return (
     <div className="mx-auto max-w-[680px]">
       <div className="mb-5 flex flex-col gap-4 rounded-[22px] border border-[#C6D4DF] bg-white/80 p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -968,26 +885,27 @@ console.log("Datos que se enviarán:", updatedPerson);
 
       <form
         onSubmit={submit}
+        onChangeCapture={(event) =>
+          recordFieldChange(event.currentTarget, "Feligreses", event.target)
+        }
         className="rounded-[22px] border border-[#C6D4DF] bg-white/80 p-6 shadow-sm"
       >
         <h2 className="mb-6 text-[16px] font-bold text-[#0F5CA9]">Datos personales</h2>
         <div className="grid grid-cols-1 gap-x-7 gap-y-5 sm:grid-cols-2">
-          
           {fields.map((field) => (
             <label key={field.name} className="text-[11px] font-bold text-[#002B5C]">
               {field.label}
 
-              {field.name === "civilStatus" ||
-              field.name === "sex" ||
-              field.name === "status" ? (
+              {field.name === "civilStatus" || field.name === "sex" || field.name === "status" ? (
                 <select
                   name={field.name}
                   defaultValue={
                     editing && person
-                      ? (person[field.name as keyof typeof person] as string) || (
-                          field.name === "status" ? "Activo" : "--- Sin especificar ---"
-                        )
-                      : field.name === "status" ? "Activo" : "--- Sin especificar ---"
+                      ? (person[field.name as keyof typeof person] as string) ||
+                        (field.name === "status" ? "Activo" : "--- Sin especificar ---")
+                      : field.name === "status"
+                        ? "Activo"
+                        : "--- Sin especificar ---"
                   }
                   className="mt-2 h-9 w-full rounded-md border border-[#8DABB9] bg-white px-3 text-[12px] font-normal text-slate-700 outline-none focus:border-[#0F5CA9] focus:ring-2 focus:ring-[#4FA3E3]/20"
                 >
@@ -1007,9 +925,7 @@ console.log("Datos que se enviarán:", updatedPerson);
                   type={field.type ?? "text"}
                   name={field.name}
                   inputMode={
-                    ["dni", "phone", "emergencyPhone"].includes(field.name)
-                      ? "numeric"
-                      : "text"
+                    ["dni", "phone", "emergencyPhone"].includes(field.name) ? "numeric" : "text"
                   }
                   onInput={(event) => {
                     if (field.name === "dni") {
@@ -1017,7 +933,9 @@ console.log("Datos que se enviarán:", updatedPerson);
 
                       event.currentTarget.value =
                         numbers.length > 4
-                          ? numbers.slice(0, 4) + "-" + numbers.slice(4, 8) +
+                          ? numbers.slice(0, 4) +
+                            "-" +
+                            numbers.slice(4, 8) +
                             (numbers.length > 8 ? "-" + numbers.slice(8) : "")
                           : numbers;
                     }
@@ -1029,13 +947,13 @@ console.log("Datos que se enviarán:", updatedPerson);
                     if (["names", "lastNames", "origin"].includes(field.name)) {
                       event.currentTarget.value = event.currentTarget.value.replace(
                         /[^a-zA-ZáéíóúÁÉÍÓÚüÜñÑ\s]/g,
-                        ""
+                        "",
                       );
                     }
                   }}
                   defaultValue={
                     editing && person
-                      ? (person[field.name as keyof typeof person] as string) ?? ""
+                      ? ((person[field.name as keyof typeof person] as string) ?? "")
                       : undefined
                   }
                   className="mt-2 h-9 w-full rounded-md border border-[#8DABB9] bg-white px-3 text-[12px] font-normal text-slate-700 outline-none focus:border-[#0F5CA9] focus:ring-2 focus:ring-[#4FA3E3]/20"
@@ -1043,7 +961,6 @@ console.log("Datos que se enviarán:", updatedPerson);
               )}
             </label>
           ))}
-
         </div>
         <br></br>
         <label className="block text-[11px] font-bold text-[#002B5C]">
@@ -1055,7 +972,7 @@ console.log("Datos que se enviarán:", updatedPerson);
             onInput={(event) => {
               event.currentTarget.value = event.currentTarget.value.replace(
                 /[^a-zA-ZáéíóúÁÉÍÓÚüÜñÑ0-9\s.,;:¿?¡!()'-]/g,
-                ""
+                "",
               );
             }}
             placeholder="Escriba alguna observación sobre el feligrés..."
@@ -1090,13 +1007,21 @@ function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: 
   useEffect(() => {
     const cargarFeligreses = async () => {
       try {
-        const respuesta = await fetch(`${API_URL}/feligreses`);
+        const respuesta = await apiFetch("/feligreses");
 
         if (!respuesta.ok) {
           throw new Error("No se pudieron cargar los feligreses.");
         }
 
-        const datos = await respuesta.json();
+        const datos: unknown = await respuesta.json();
+        if (
+          !datos ||
+          typeof datos !== "object" ||
+          !("feligreses" in datos) ||
+          !Array.isArray(datos.feligreses)
+        ) {
+          throw new Error("El servidor devolvió una lista de feligreses no válida.");
+        }
 
         const feligreses = datos.feligreses.map(mapParishioner);
 
@@ -1109,13 +1034,10 @@ function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: 
     cargarFeligreses();
   }, []);
 
-  
   const handleSavePerson = (updatedPerson: (typeof parishioners)[number]) => {
     if (mode === "edit") {
       setParishionerData((current) =>
-        current.map((person) =>
-          person.id === updatedPerson.id ? updatedPerson : person
-        )
+        current.map((person) => (person.id === updatedPerson.id ? updatedPerson : person)),
       );
     } else {
       setParishionerData((current) => [...current, updatedPerson]);

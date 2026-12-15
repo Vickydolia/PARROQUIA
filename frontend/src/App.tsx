@@ -2,13 +2,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, X } from "lucide-react";
 import AppShell from "./components/layout/AppShell";
 import ModalSystem, { type ModalKind } from "./components/modals/ModalSystem";
+import Administration from "./features/administracion";
 import Certificate from "./features/certificados/Certificate";
+import ChangePassword from "./features/cuenta/ChangePassword";
 import Dashboard from "./features/dashboard";
 import Feligreses from "./features/feligreses";
 import Logs from "./features/logs";
 import Reports from "./features/reportes";
 import SacramentForm from "./features/sacramentos/SacramentForm";
 import Calendar from "./features/solicitudes";
+import { API_URL, setApiToken, type AuthUser } from "./lib/api";
+import { recordEvent } from "./lib/events";
 
 type View =
   | "login"
@@ -24,6 +28,8 @@ type View =
   | "solicitudes"
   | "reportes"
   | "logs"
+  | "administracion"
+  | "cambiar-contrasena"
   | "certificado-bautismo"
   | "certificado-comunion"
   | "certificado-confirmacion"
@@ -43,18 +49,101 @@ const demoStates: { kind: Exclude<ModalKind, null>; label: string }[] = [
   { kind: "recordError", label: "Error de registro" },
 ];
 
-function Login({ onLogin, onError }: { onLogin: () => void; onError: () => void }) {
+type AuthSession = {
+  token: string;
+  user: AuthUser;
+};
+
+function isAuthSession(value: unknown): value is AuthSession {
+  if (!value || typeof value !== "object" || !("user" in value) || !("token" in value)) {
+    return false;
+  }
+  const { user, token } = value;
+  return (
+    typeof token === "string" &&
+    !!user &&
+    typeof user === "object" &&
+    "id" in user &&
+    "parishId" in user &&
+    "username" in user &&
+    "displayName" in user &&
+    "email" in user &&
+    "role" in user &&
+    typeof user.id === "string" &&
+    typeof user.parishId === "string" &&
+    typeof user.username === "string" &&
+    typeof user.displayName === "string" &&
+    (typeof user.email === "string" || user.email === null) &&
+    (user.role === "administrador" || user.role === "operador" || user.role === "consulta")
+  );
+}
+
+function Login({ onLogin }: { onLogin: (session: AuthSession) => void }) {
   const [showPassword, setShowPassword] = useState(false);
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (user.trim() !== "PARROQUIA" || password !== "PARROQUIA") {
-      onError();
+    setLoginError("");
+
+    if (
+      import.meta.env.DEV &&
+      user.trim().toUpperCase() === "PARROQUIA" &&
+      password === "PARROQUIA"
+    ) {
+      onLogin({
+        token: "",
+        user: {
+          id: "local-parroquia-admin",
+          parishId: "local-parroquia",
+          username: "PARROQUIA",
+          displayName: "Administrador Parroquial",
+          email: null,
+          role: "administrador",
+        },
+      });
       return;
     }
-    onLogin();
+
+    setSubmitting(true);
+
+    try {
+      const response = await fetch(`${API_URL}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: user, password }),
+      });
+      if (response.status === 404) {
+        throw new Error(
+          "El backend de Render aún no tiene el inicio de sesión con usuarios. Despliega la versión actualizada de la API.",
+        );
+      }
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const message =
+          result && typeof result === "object" && "error" in result
+            ? String(result.error)
+            : "No se pudo iniciar sesión.";
+        throw new Error(message);
+      }
+      if (!isAuthSession(result)) {
+        throw new Error("El servidor devolvió una respuesta de sesión no válida.");
+      }
+      onLogin(result);
+    } catch (error) {
+      setLoginError(
+        error instanceof TypeError
+          ? `No se pudo conectar con la API (${API_URL}). En desarrollo, inicia el backend con “pnpm backend:dev” y configura backend/.env.`
+          : error instanceof Error
+            ? error.message
+            : "No se pudo conectar con el servidor.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -115,10 +204,16 @@ function Login({ onLogin, onError }: { onLogin: () => void; onError: () => void 
             </div>
             <button
               type="submit"
-              className="mt-10 h-12 w-full rounded-xl bg-[#e6ad32] text-sm font-bold text-[#1e293b] shadow-sm transition hover:bg-[#DCA123]"
+              disabled={submitting}
+              className="mt-10 h-12 w-full rounded-xl bg-[#e6ad32] text-sm font-bold text-[#1e293b] shadow-sm transition hover:bg-[#DCA123] disabled:cursor-wait disabled:opacity-70"
             >
-              Iniciar Sesión
+              {submitting ? "Verificando..." : "Iniciar Sesión"}
             </button>
+            {loginError && (
+              <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                {loginError}
+              </p>
+            )}
           </form>
         </section>
       </div>
@@ -128,13 +223,14 @@ function Login({ onLogin, onError }: { onLogin: () => void; onError: () => void 
 
 export default function App() {
   const [view, setView] = useState<View>("login");
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [modal, setModal] = useState<ModalKind>(null);
   const [demoOpen, setDemoOpen] = useState(false);
   const [countdown, setCountdown] = useState(39);
   const inactivityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const authenticated = view !== "login";
+  const authenticated = currentUser !== null;
 
   const resetInactivity = useCallback(() => {
     if (!authenticated) return;
@@ -180,6 +276,8 @@ export default function App() {
         if (value <= 1) {
           window.clearInterval(timer);
           setModal(null);
+          setApiToken(null);
+          setCurrentUser(null);
           setView("login");
           return 39;
         }
@@ -222,6 +320,10 @@ export default function App() {
       setModal("permissions");
       return;
     }
+    if (requested === "administracion" && currentUser?.role !== "administrador") {
+      setModal("permissions");
+      return;
+    }
     if (requested === "agenda") {
       window.open(
         "https://calendar.google.com/calendar/u/0/r",
@@ -237,7 +339,28 @@ export default function App() {
       confirmacion: "sacramento-confirmacion",
       matrimonio: "sacramento-matrimonio",
     };
-    setView(normalized[requested] ?? (requested as View));
+    const nextView = normalized[requested] ?? (requested as View);
+    setView(nextView);
+    const viewLabels: Record<string, string> = {
+      dashboard: "Inicio",
+      "feligreses-list": "Feligreses",
+      "feligreses-profile": "Perfil de feligrés",
+      "feligreses-edit": "Edición de feligrés",
+      "feligreses-new": "Nuevo feligrés",
+      bautismo: "Bautismo",
+      "primera-comunion": "Primera Comunión",
+      confirmacion: "Confirmación",
+      matrimonio: "Matrimonio",
+      "sacramento-bautismo": "Bautismo",
+      "sacramento-comunion": "Primera Comunión",
+      "sacramento-confirmacion": "Confirmación",
+      "sacramento-matrimonio": "Matrimonio",
+      solicitudes: "Solicitudes",
+      reportes: "Registro por mes",
+      logs: "Eventos",
+      administracion: "Administración de usuarios",
+    };
+    recordEvent("activity", "Navegación", `Acceso al módulo: ${viewLabels[nextView] ?? nextView}`);
   };
 
   const saveRecord = () => {
@@ -249,15 +372,21 @@ export default function App() {
     pendingTimer.current = setTimeout(() => setModal("success"), 1150);
   };
 
-  const startLogin = () => {
+  const startLogin = (session: AuthSession) => {
+    setApiToken(session.token);
     setModal("loading");
     pendingTimer.current = setTimeout(() => {
       setModal(null);
+      setCurrentUser(session.user);
       setView("dashboard");
+      recordEvent("activity", "Autenticación", "Inicio de sesión");
     }, 1200);
   };
 
   const logout = () => {
+    if (authenticated) recordEvent("activity", "Autenticación", "Cierre de sesión");
+    setApiToken(null);
+    setCurrentUser(null);
     setModal(null);
     setDemoOpen(false);
     setView("login");
@@ -301,6 +430,10 @@ export default function App() {
     }
     if (view === "reportes") return <Reports />;
     if (view === "logs") return <Logs />;
+    if (view === "administracion") return <Administration />;
+    if (view === "cambiar-contrasena") {
+      return <ChangePassword onCancel={() => setView("dashboard")} />;
+    }
     return <Dashboard onNavigate={navigate} />;
   };
 
@@ -321,10 +454,16 @@ export default function App() {
 
   return (
     <>
-      {view === "login" ? (
-        <Login onLogin={startLogin} onError={() => setModal("loginError")} />
+      {!currentUser ? (
+        <Login onLogin={startLogin} />
       ) : (
-        <AppShell activeView={view} onNavigate={navigate} onLogout={() => setModal("logout")}>
+        <AppShell
+          activeView={view}
+          user={currentUser}
+          onNavigate={navigate}
+          onChangePassword={() => navigate("cambiar-contrasena")}
+          onLogout={() => setModal("logout")}
+        >
           {renderView()}
         </AppShell>
       )}

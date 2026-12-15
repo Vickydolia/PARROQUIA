@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { API_URL } from "../../lib/api";
+import { apiFetch } from "../../lib/api";
+import { recordEvent, recordFieldChange } from "../../lib/events";
 import "./calendar.css";
 
 type IntentionKind = "novena" | "cumpleanos" | "otra";
@@ -146,7 +147,10 @@ function IntentionForm({
   }
 
   return (
-    <form onSubmit={submit}>
+    <form
+      onSubmit={submit}
+      onChangeCapture={(event) => recordFieldChange(event.currentTarget, "Solicitudes", event.target)}
+    >
       <h2 className="font-serif text-2xl font-bold text-[#002B5C]">
         {intention ? "Editar petición" : "Nueva petición"}
       </h2>
@@ -290,7 +294,7 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
 
       try {
         const query = new URLSearchParams({ desde: rangeStart, hasta: rangeEnd });
-        const response = await fetch(`${API_URL}/intenciones?${query}`, {
+        const response = await apiFetch(`/intenciones?${query}`, {
           signal: controller.signal,
         });
         const data = await response.json();
@@ -317,8 +321,8 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
   const saveIntention = async (values: IntentionFormValues) => {
     const editing = editor?.kind === "edit" ? editor.intention : null;
     const returnToDate = editor?.kind === "edit" ? editor.returnTo : undefined;
-    const response = await fetch(
-      editing ? `${API_URL}/intenciones/${editing.serie_intencion_id}` : `${API_URL}/intenciones`,
+    const response = await apiFetch(
+      editing ? `/intenciones/${editing.serie_intencion_id}` : "/intenciones",
       {
         method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -335,6 +339,11 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
       throw new Error(data.error || "No se pudo guardar la petición.");
     }
 
+    recordEvent(
+      "record",
+      "Solicitudes",
+      editing ? "Solicitud actualizada" : "Solicitud creada",
+    );
     setEditor(returnToDate ? { kind: "day", date: returnToDate } : null);
     setReloadKey((value) => value + 1);
     onSaved();
@@ -346,7 +355,7 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
     const { intention, returnTo } = editor;
     setSavingDelete(true);
     try {
-      const response = await fetch(`${API_URL}/intenciones/${intention.serie_intencion_id}`, {
+      const response = await apiFetch(`/intenciones/${intention.serie_intencion_id}`, {
         method: "DELETE",
       });
       const data = await response.json();
@@ -355,6 +364,7 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
         throw new Error(data.error || "No se pudo eliminar la petición.");
       }
 
+      recordEvent("activity", "Solicitudes", "Solicitud eliminada");
       setEditor(returnTo ? { kind: "day", date: returnTo } : null);
       setReloadKey((value) => value + 1);
       onDelete();

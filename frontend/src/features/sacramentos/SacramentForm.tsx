@@ -1,9 +1,17 @@
 
 import { BookOpen, Church, Eraser, Search, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { API_URL } from "../../lib/api";
+import { apiFetch } from "../../lib/api";
+import { recordEvent, recordFieldChange } from "../../lib/events";
 
 type SacramentKind = "bautismo" | "comunion" | "confirmacion" | "matrimonio";
+
+const sacramentLabels: Record<SacramentKind, string> = {
+  bautismo: "Bautismo",
+  comunion: "Primera Comunión",
+  confirmacion: "Confirmación",
+  matrimonio: "Matrimonio",
+};
 
 type SacramentFormProps = {
   kind: SacramentKind;
@@ -346,6 +354,7 @@ export default function SacramentForm({
 }: SacramentFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const content = formContent[kind];
+  const moduleName = `Sacramentos · ${sacramentLabels[kind]}`;
 
   const [searchTerm, setSearchTerm] = useState("");
   const [searchResults, setSearchResults] = useState<Parishioner[]>([]);
@@ -361,7 +370,7 @@ export default function SacramentForm({
   useEffect(() => {
     async function loadParishes() {
       try {
-        const response = await fetch(`${API_URL}/parroquias`);
+        const response = await apiFetch("/parroquias");
 
         if (!response.ok) {
           throw new Error("No se pudieron cargar las parroquias.");
@@ -393,9 +402,7 @@ export default function SacramentForm({
     try {
       setSearchMessage("Buscando feligreses...");
 
-      const response = await fetch(
-        `${API_URL}/feligreses/buscar?q=${encodeURIComponent(term)}`
-      );
+      const response = await apiFetch(`/feligreses/buscar?q=${encodeURIComponent(term)}`);
 
       const data = await response.json();
 
@@ -709,7 +716,7 @@ export default function SacramentForm({
       setIsSaving(true);
       setSearchMessage("Guardando registro sacramental...");
 
-      const response = await fetch(`${API_URL}/sacramentos`, {
+      const response = await apiFetch("/sacramentos", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -728,6 +735,7 @@ export default function SacramentForm({
       setSearchMessage(
         resultado.mensaje || "Sacramento registrado correctamente."
       );
+      recordEvent("record", moduleName, "Registro sacramental creado");
 
       clearForm();
       onSaved();
@@ -790,6 +798,9 @@ export default function SacramentForm({
             setMarriageTarget("esposa");
           }
         }}
+        onChangeCapture={(event) =>
+          recordFieldChange(event.currentTarget, moduleName, event.target)
+        }
 
         onInput={(event) => {
           const target = event.target;

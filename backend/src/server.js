@@ -51,6 +51,7 @@ const allowedOrigins = (
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
+  
 const app = express();
 
 app.disable("x-powered-by");

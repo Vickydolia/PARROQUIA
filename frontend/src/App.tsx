@@ -3,12 +3,23 @@ import { Eye, EyeOff, X } from "lucide-react";
 import AppShell from "./components/layout/AppShell";
 import ModalSystem, { type ModalKind } from "./components/modals/ModalSystem";
 import Certificate from "./features/certificados/Certificate";
+import CertificadosSection from "./features/certificados/CertificadosSection";
 import Dashboard from "./features/dashboard";
 import Feligreses from "./features/feligreses";
 import Logs from "./features/logs";
 import Reports from "./features/reportes";
 import SacramentForm from "./features/sacramentos/SacramentForm";
 import Calendar from "./features/solicitudes";
+
+import {
+  clearSession,
+  fetchCurrentUser,
+  getStoredSession,
+  loginRequest,
+  saveSession,
+  type AuthSession,
+  type AuthUser,
+} from "./lib/auth";
 
 type View =
   | "login"
@@ -22,6 +33,7 @@ type View =
   | "sacramento-confirmacion"
   | "sacramento-matrimonio"
   | "solicitudes"
+  | "certificados"
   | "reportes"
   | "logs"
   | "certificado-bautismo"
@@ -43,18 +55,40 @@ const demoStates: { kind: Exclude<ModalKind, null>; label: string }[] = [
   { kind: "recordError", label: "Error de registro" },
 ];
 
-function Login({ onLogin, onError }: { onLogin: () => void; onError: () => void }) {
+function Login({
+  onSuccess,
+  onError,
+  onOffline,
+}: {
+  onSuccess: (session: AuthSession) => void;
+  onError: () => void;
+  onOffline: () => void;
+}) {
   const [showPassword, setShowPassword] = useState(false);
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (user.trim() !== "PARROQUIA" || password !== "PARROQUIA") {
+    if (!user.trim() || !password) {
       onError();
       return;
     }
-    onLogin();
+    if (!navigator.onLine) {
+      onOffline();
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const session = await loginRequest(user.trim(), password);
+      onSuccess(session);
+    } catch {
+      onError();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -86,7 +120,8 @@ function Login({ onLogin, onError }: { onLogin: () => void; onError: () => void 
               id="login-user"
               value={user}
               onChange={(event) => setUser(event.target.value)}
-              className="mt-2 h-12 w-full rounded-xl border-0 bg-[#c8d5e3] px-4 text-[#002B5C] outline-none ring-[#0F5CA9] focus:ring-2"
+              disabled={submitting}
+              className="mt-2 h-12 w-full rounded-xl border-0 bg-[#c8d5e3] px-4 text-[#002B5C] outline-none ring-[#0F5CA9] focus:ring-2 disabled:opacity-60"
               autoComplete="username"
             />
             <label
@@ -101,7 +136,8 @@ function Login({ onLogin, onError }: { onLogin: () => void; onError: () => void 
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="h-12 w-full rounded-xl border-0 bg-[#c8d5e3] px-4 pr-12 text-[#002B5C] outline-none ring-[#0F5CA9] focus:ring-2"
+                disabled={submitting}
+                className="h-12 w-full rounded-xl border-0 bg-[#c8d5e3] px-4 pr-12 text-[#002B5C] outline-none ring-[#0F5CA9] focus:ring-2 disabled:opacity-60"
                 autoComplete="current-password"
               />
               <button
@@ -115,9 +151,10 @@ function Login({ onLogin, onError }: { onLogin: () => void; onError: () => void 
             </div>
             <button
               type="submit"
-              className="mt-10 h-12 w-full rounded-xl bg-[#e6ad32] text-sm font-bold text-[#1e293b] shadow-sm transition hover:bg-[#DCA123]"
+              disabled={submitting}
+              className="mt-10 h-12 w-full rounded-xl bg-[#e6ad32] text-sm font-bold text-[#1e293b] shadow-sm transition hover:bg-[#DCA123] disabled:cursor-not-allowed disabled:opacity-70"
             >
-              Iniciar Sesión
+              {submitting ? "Verificando..." : "Iniciar Sesión"}
             </button>
           </form>
         </section>
@@ -127,14 +164,17 @@ function Login({ onLogin, onError }: { onLogin: () => void; onError: () => void 
 }
 
 export default function App() {
-  const [view, setView] = useState<View>("login");
+  const initialSession = getStoredSession();
+  const [authToken, setAuthToken] = useState<string | null>(initialSession?.token ?? null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(initialSession?.usuario ?? null);
+  const [view, setView] = useState<View>(initialSession ? "dashboard" : "login");
   const [modal, setModal] = useState<ModalKind>(null);
   const [demoOpen, setDemoOpen] = useState(false);
   const [countdown, setCountdown] = useState(39);
   const inactivityTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const authenticated = view !== "login";
+  const authenticated = view !== "login" && Boolean(authToken);
 
   const resetInactivity = useCallback(() => {
     if (!authenticated) return;
@@ -144,6 +184,26 @@ export default function App() {
       setModal("inactivity");
     }, 90_000);
   }, [authenticated]);
+
+  useEffect(() => {
+    if (!authToken) return;
+    let active = true;
+    fetchCurrentUser(authToken).then((freshUser) => {
+      if (!active) return;
+      if (!freshUser) {
+        clearSession();
+        setAuthToken(null);
+        setCurrentUser(null);
+        setView("login");
+        return;
+      }
+      setCurrentUser(freshUser);
+      saveSession({ token: authToken, usuario: freshUser });
+    });
+    return () => {
+      active = false;
+    };
+  }, [authToken]);
 
   useEffect(() => {
     const toggleDemo = (event: KeyboardEvent) => {
@@ -179,6 +239,9 @@ export default function App() {
       setCountdown((value) => {
         if (value <= 1) {
           window.clearInterval(timer);
+          clearSession();
+          setAuthToken(null);
+          setCurrentUser(null);
           setModal(null);
           setView("login");
           return 39;
@@ -228,6 +291,7 @@ export default function App() {
     }
     const normalized: Record<string, View> = {
       feligreses: "feligreses-list",
+      certificados: "certificados",
       bautismo: "sacramento-bautismo",
       "primera-comunion": "sacramento-comunion",
       confirmacion: "sacramento-confirmacion",
@@ -245,15 +309,18 @@ export default function App() {
     pendingTimer.current = setTimeout(() => setModal("success"), 1150);
   };
 
-  const startLogin = () => {
-    setModal("loading");
-    pendingTimer.current = setTimeout(() => {
-      setModal(null);
-      setView("dashboard");
-    }, 1200);
+  const handleLoginSuccess = (session: AuthSession) => {
+    saveSession(session);
+    setAuthToken(session.token);
+    setCurrentUser(session.usuario);
+    setModal(null);
+    setView("dashboard");
   };
 
   const logout = () => {
+    clearSession();
+    setAuthToken(null);
+    setCurrentUser(null);
     setModal(null);
     setDemoOpen(false);
     setView("login");
@@ -295,6 +362,9 @@ export default function App() {
     if (view === "solicitudes") {
       return <Calendar onSaved={saveRecord} onDelete={() => undefined} />;
     }
+    if (view === "certificados") {
+      return <CertificadosSection onBack={() => setView("dashboard")} />;
+    }
     if (view === "reportes") return <Reports />;
     if (view === "logs") return <Logs />;
     return <Dashboard onNavigate={navigate} />;
@@ -318,9 +388,18 @@ export default function App() {
   return (
     <>
       {view === "login" ? (
-        <Login onLogin={startLogin} onError={() => setModal("loginError")} />
+        <Login
+          onSuccess={handleLoginSuccess}
+          onError={() => setModal("loginError")}
+          onOffline={() => setModal("offline")}
+        />
       ) : (
-        <AppShell activeView={view} onNavigate={navigate} onLogout={() => setModal("logout")}>
+        <AppShell
+          activeView={view}
+          user={currentUser}
+          onNavigate={navigate}
+          onLogout={() => setModal("logout")}
+        >
           {renderView()}
         </AppShell>
       )}

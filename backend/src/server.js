@@ -1,4 +1,4 @@
-
+import crypto from "node:crypto";
 import cors from "cors";
 import express from "express";
 import pg from "pg";
@@ -31,12 +31,26 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("PORT debe ser un número entero entre 1 y 65535.");
 }
 
-
 const allowedOrigins = (process.env.FRONTEND_ORIGINS || "")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
-const pool = new Pool({ connectionString });
+
+const isLocalHost = ["localhost", "127.0.0.1", "::1"].includes(
+  databaseUrl.hostname
+);
+
+const sslMode = databaseUrl.searchParams.get("sslmode");
+const sslConfig = isLocalHost
+  ? false
+  : sslMode === "disable"
+    ? false
+    : { rejectUnauthorized: false };
+
+const pool = new Pool({
+  connectionString,
+  ssl: sslConfig,
+});
 
 pool.on("error", (error) => {
   console.error(
@@ -155,6 +169,193 @@ async function insertIntentionDates(client, seriesId, input, statuses = []) {
   }
 }
 
+// --- AUTENTICACIÓN Y SEGURIDAD ---
+const AUTH_SECRET = process.env.AUTH_SECRET || process.env.DATABASE_URL;
+const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8 horas
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derivedKey = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `scrypt:${salt}:${derivedKey}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (typeof storedHash !== "string" || !storedHash) return false;
+
+  if (storedHash.startsWith("scrypt:")) {
+    const [, salt, keyHex] = storedHash.split(":");
+    if (!salt || !keyHex) return false;
+    const derived = crypto.scryptSync(password, salt, 64);
+    const keyBuf = Buffer.from(keyHex, "hex");
+    return keyBuf.length === derived.length && crypto.timingSafeEqual(keyBuf, derived);
+  }
+
+  return password === storedHash;
+}
+
+function signSessionToken(payload) {
+  const data = Buffer.from(
+    JSON.stringify({ ...payload, exp: Date.now() + SESSION_TTL_MS })
+  ).toString("base64url");
+  const signature = crypto
+    .createHmac("sha256", AUTH_SECRET)
+    .update(data)
+    .digest("base64url");
+  return `${data}.${signature}`;
+}
+
+function verifySessionToken(token) {
+  if (typeof token !== "string" || !token.includes(".")) return null;
+  const [data, signature] = token.split(".");
+  const expected = crypto
+    .createHmac("sha256", AUTH_SECRET)
+    .update(data)
+    .digest("base64url");
+
+  if (signature.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
+    if (!parsed.exp || Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function ensureDefaultAdminUser(client) {
+  const existing = await client.query("SELECT id FROM usuarios LIMIT 1");
+  if (existing.rows.length > 0) return;
+
+  const parroquiaId = await getOrCreateParishId(client);
+  await client.query(
+    `INSERT INTO usuarios (
+      parroquia_id,
+      nombre_usuario,
+      nombre_visible,
+      correo,
+      hash_contrasena,
+      rol,
+      esta_activo
+    )
+    VALUES ($1, $2, $3, $4, $5, 'administrador', TRUE)
+    ON CONFLICT (parroquia_id, nombre_usuario) DO NOTHING`,
+    [
+      parroquiaId,
+      "admin",
+      "Administrador Parroquial",
+      "admin@parroquia.local",
+      hashPassword("Admin1234!"),
+    ]
+  );
+}
+
+app.post("/auth/login", async (request, response) => {
+  const { nombre_usuario, contrasena } = request.body ?? {};
+
+  if (
+    typeof nombre_usuario !== "string" ||
+    !nombre_usuario.trim() ||
+    typeof contrasena !== "string" ||
+    !contrasena
+  ) {
+    return response.status(400).json({
+      error: "Debe ingresar su usuario y contraseña.",
+    });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+
+    await ensureDefaultAdminUser(client);
+
+    const resultado = await client.query(
+      `SELECT
+        u.id,
+        u.parroquia_id,
+        p.nombre AS parroquia_nombre,
+        u.nombre_usuario,
+        u.nombre_visible,
+        u.correo,
+        u.hash_contrasena,
+        u.rol,
+        u.esta_activo
+      FROM usuarios u
+      JOIN parroquias p ON p.id = u.parroquia_id
+      WHERE LOWER(BTRIM(u.nombre_usuario)) = LOWER($1)
+      LIMIT 1`,
+      [nombre_usuario.trim()]
+    );
+
+    const usuario = resultado.rows[0];
+
+    if (!usuario || !verifyPassword(contrasena, usuario.hash_contrasena)) {
+      return response.status(401).json({
+        error: "Usuario o contraseña incorrectos.",
+      });
+    }
+
+    if (!usuario.esta_activo) {
+      return response.status(403).json({
+        error: "Este usuario está desactivado. Contacte al administrador.",
+      });
+    }
+
+    const sessionUser = {
+      id: Number(usuario.id),
+      parroquia_id: Number(usuario.parroquia_id),
+      parroquia_nombre: usuario.parroquia_nombre,
+      nombre_usuario: usuario.nombre_usuario,
+      nombre_visible: usuario.nombre_visible,
+      correo: usuario.correo,
+      rol: usuario.rol,
+    };
+
+    const token = signSessionToken(sessionUser);
+
+    return response.status(200).json({
+      mensaje: "Inicio de sesión exitoso.",
+      token,
+      usuario: sessionUser,
+    });
+  } catch (error) {
+    console.error("Error en POST /auth/login:", error.message);
+    return response.status(500).json({
+      error: "No se pudo verificar las credenciales en este momento.",
+    });
+  } finally {
+    client?.release();
+  }
+});
+
+app.get("/auth/me", (request, response) => {
+  const authHeader = request.headers.authorization || "";
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const session = verifySessionToken(token);
+
+  if (!session) {
+    return response.status(401).json({
+      error: "Sesión inválida o expirada.",
+    });
+  }
+
+  return response.status(200).json({
+    usuario: {
+      id: session.id,
+      parroquia_id: session.parroquia_id,
+      parroquia_nombre: session.parroquia_nombre,
+      nombre_usuario: session.nombre_usuario,
+      nombre_visible: session.nombre_visible,
+      correo: session.correo,
+      rol: session.rol,
+    },
+  });
+});
+
 app.get("/health", (_request, response) => {
   response.status(200).json({
     status: "ok",
@@ -244,6 +445,132 @@ app.get("/feligreses/buscar", async (request, response) => {
 
     return response.status(500).json({
       error: "No se pudo realizar la búsqueda de feligreses.",
+    });
+  }
+});
+
+app.get("/feligreses/:id/sacramentos", async (request, response) => {
+  const feligresId = Number(request.params.id);
+
+  if (!Number.isSafeInteger(feligresId) || feligresId < 1) {
+    return response.status(400).json({
+      error: "El ID del feligrés no es válido.",
+    });
+  }
+
+  try {
+    const resultado = await pool.query(
+      `SELECT DISTINCT
+        rs.id,
+        rs.parroquia_id,
+        rs.tipo_sacramento,
+        rs.feligres_id,
+        TO_CHAR(rs.fecha_evento, 'YYYY-MM-DD') AS fecha_evento,
+        rs.lugar_evento,
+        rs.oficiante,
+        rs.numero_libro,
+        rs.pagina_folio,
+        rs.numero_partida,
+        rs.lugar_emision,
+        TO_CHAR(rs.fecha_emision, 'YYYY-MM-DD') AS fecha_emision,
+        rs.observaciones,
+        rs.datos_adicionales
+      FROM registros_sacramentales rs
+      LEFT JOIN participantes_sacramentos ps
+        ON ps.registro_sacramental_id = rs.id
+      WHERE rs.feligres_id = $1
+         OR ps.feligres_id = $1
+      ORDER BY rs.fecha_evento DESC, rs.id DESC`,
+      [feligresId]
+    );
+
+    return response.status(200).json({
+      sacramentos: resultado.rows,
+    });
+  } catch (error) {
+    console.error("Error al consultar sacramentos del feligrés:", error.message);
+
+    return response.status(500).json({
+      error: "No se pudieron consultar los sacramentos del feligrés.",
+    });
+  }
+});
+
+app.get("/sacramentos", async (request, response) => {
+  const { feligres_id: feligresIdParam, tipo_sacramento: tipoSacramento } =
+    request.query;
+
+  const condiciones = [];
+  const valores = [];
+
+  if (feligresIdParam !== undefined && String(feligresIdParam).trim() !== "") {
+    const feligresId = Number(feligresIdParam);
+    if (!Number.isSafeInteger(feligresId) || feligresId < 1) {
+      return response.status(400).json({
+        error: "El ID del feligrés no es válido.",
+      });
+    }
+    valores.push(feligresId);
+    condiciones.push(
+      `(rs.feligres_id = $${valores.length} OR EXISTS (
+        SELECT 1
+        FROM participantes_sacramentos ps
+        WHERE ps.registro_sacramental_id = rs.id
+          AND ps.feligres_id = $${valores.length}
+      ))`
+    );
+  }
+
+  if (tipoSacramento !== undefined && String(tipoSacramento).trim() !== "") {
+    const tiposPermitidos = [
+      "bautismo",
+      "comunion",
+      "confirmacion",
+      "matrimonio",
+    ];
+    if (!tiposPermitidos.includes(String(tipoSacramento))) {
+      return response.status(400).json({
+        error: "Tipo de sacramento no válido.",
+      });
+    }
+    valores.push(String(tipoSacramento));
+    condiciones.push(`rs.tipo_sacramento = $${valores.length}`);
+  }
+
+  const whereClause =
+    condiciones.length > 0 ? `WHERE ${condiciones.join(" AND ")}` : "";
+
+  try {
+    const resultado = await pool.query(
+      `SELECT
+        rs.id,
+        rs.parroquia_id,
+        rs.tipo_sacramento,
+        rs.feligres_id,
+        TO_CHAR(rs.fecha_evento, 'YYYY-MM-DD') AS fecha_evento,
+        rs.lugar_evento,
+        rs.oficiante,
+        rs.numero_libro,
+        rs.pagina_folio,
+        rs.numero_partida,
+        rs.lugar_emision,
+        TO_CHAR(rs.fecha_emision, 'YYYY-MM-DD') AS fecha_emision,
+        rs.observaciones,
+        rs.datos_adicionales
+      FROM registros_sacramentales rs
+      ${whereClause}
+      ORDER BY rs.fecha_evento DESC, rs.id DESC`,
+      valores
+    );
+
+    return response.status(200).json({
+      sacramentos: resultado.rows,
+    });
+  } catch (error) {
+    console.error("Error al consultar sacramentos:", error.message);
+
+    return response.status(500).json({
+      error: "No se pudieron consultar los sacramentos.",
     });
   }
 });
@@ -516,8 +843,6 @@ app.post("/sacramentos", async (request, response) => {
     });
   }
 
-  // Los sacramentos distintos al matrimonio pueden registrarse
-  // con un feligrés existente o con una persona nueva.
   if (
     tipo_sacramento !== "matrimonio" &&
     feligres_id !== null &&
@@ -529,8 +854,6 @@ app.post("/sacramentos", async (request, response) => {
     });
   }
 
-  // En matrimonio, el registro principal no tiene un feligrés asociado.
-  // Los contrayentes se guardan como participantes.
   if (
     tipo_sacramento === "matrimonio" &&
     feligres_id !== null &&
@@ -570,8 +893,6 @@ app.post("/sacramentos", async (request, response) => {
     }
   }
 
-  // Validar que cada sacramento tenga los datos de su titular.
-  // El titular puede ser un feligrés existente o una persona nueva.
   const rolesTitular = {
     bautismo: "bautizado",
     comunion: "comulgante",
@@ -591,8 +912,6 @@ app.post("/sacramentos", async (request, response) => {
     }
   }
 
-  // En matrimonio se requieren los dos contrayentes.
-  // Cada uno puede ser un feligrés existente o una persona nueva.
   if (tipo_sacramento === "matrimonio") {
     const esposo = participantes.find(
       (participante) => participante.rol_participacion === "esposo"
@@ -611,8 +930,6 @@ app.post("/sacramentos", async (request, response) => {
       });
     }
 
-    // Si ambos fueron seleccionados de Feligreses,
-    // no pueden ser la misma persona.
     if (
       esposo.feligres_id !== null &&
       esposo.feligres_id !== undefined &&
@@ -697,8 +1014,6 @@ app.post("/sacramentos", async (request, response) => {
 
     const registroId = resultadoRegistro.rows[0].id;
 
-    // Guardar los participantes relacionados con el registro.
-    // Si la persona es nueva, feligres_id se guarda como NULL.
     for (const participante of participantes) {
       await client.query(
         `INSERT INTO participantes_sacramentos (
@@ -774,4 +1089,4 @@ async function shutdown(signal) {
 }
 
 process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGTERM", () => shutdown("SIGTERM")); 

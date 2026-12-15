@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
+  Award,
   BookOpen,
   CalendarDays,
   CalendarRange,
@@ -14,9 +15,12 @@ import {
   X,
 } from "lucide-react";
 
+import type { AuthUser } from "../../lib/auth";
+
 type AppShellProps = {
   children: ReactNode;
   activeView: string;
+  user?: AuthUser | null;
   onNavigate: (view: string) => void;
   onLogout: () => void;
 };
@@ -25,6 +29,7 @@ const navigation = [
   { id: "dashboard", label: "Inicio", icon: Home },
   { id: "feligreses-list", label: "Feligreses", icon: Users },
   { id: "solicitudes", label: "Solicitudes", icon: CalendarDays },
+  { id: "certificados", label: "Certificados", icon: Award },
   { id: "agenda", label: "Agenda", icon: CalendarRange },
   { id: "reportes", label: "Reportes", icon: FileBarChart },
   { id: "logs", label: "Logs", icon: History },
@@ -38,7 +43,13 @@ const sacraments = [
   ["sacramento-matrimonio", "Matrimonio"],
 ];
 
-export default function AppShell({ children, activeView, onNavigate, onLogout }: AppShellProps) {
+export default function AppShell({
+  children,
+  activeView,
+  user,
+  onNavigate,
+  onLogout,
+}: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sacramentsOpen, setSacramentsOpen] = useState(activeView.startsWith("sacramento"));
   const [accountOpen, setAccountOpen] = useState(false);
@@ -46,6 +57,11 @@ export default function AppShell({ children, activeView, onNavigate, onLogout }:
   const navigate = (view: string) => {
     setMobileOpen(false);
     onNavigate(view);
+  };
+
+  const isNavActive = (id: string) => {
+    if (id === "feligreses-list") return activeView.startsWith("feligreses");
+    return activeView === id;
   };
 
   return (
@@ -78,17 +94,19 @@ export default function AppShell({ children, activeView, onNavigate, onLogout }:
         >
           <X size={22} />
         </button>
+
         <img
           src={`${import.meta.env.BASE_URL}assets/parish-logo.png`}
           alt="Parroquia San Juan Bautista"
           className="mx-auto mt-7 h-36 w-auto object-contain"
         />
+
         <nav className="mt-5 space-y-1.5" aria-label="Navegación principal">
           {navigation.slice(0, 2).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               onClick={() => navigate(id)}
-              className={`sidebar-link ${activeView === id || activeView.startsWith(id.split("-")[0]) ? "sidebar-link-active" : ""}`}
+              className={`sidebar-link ${isNavActive(id) ? "sidebar-link-active" : ""}`}
             >
               <Icon size={18} />
               <span>{label}</span>
@@ -97,12 +115,15 @@ export default function AppShell({ children, activeView, onNavigate, onLogout }:
 
           <button
             onClick={() => setSacramentsOpen((open) => !open)}
-            className={`sidebar-link ${activeView.startsWith("sacramento") ? "sidebar-link-active" : ""}`}
+            className={`sidebar-link ${
+              activeView.startsWith("sacramento") ? "sidebar-link-active" : ""
+            }`}
           >
             <BookOpen size={18} />
             <span className="flex-1 text-left">Sacramentos</span>
             <ChevronDown size={15} className={sacramentsOpen ? "rotate-180" : ""} />
           </button>
+
           {sacramentsOpen && (
             <div className="ml-7 space-y-1 border-l border-white/20 pl-3">
               {sacraments.map(([id, label]) => (
@@ -125,13 +146,14 @@ export default function AppShell({ children, activeView, onNavigate, onLogout }:
             <button
               key={id}
               onClick={() => navigate(id)}
-              className={`sidebar-link ${activeView === id ? "sidebar-link-active" : ""}`}
+              className={`sidebar-link ${isNavActive(id) ? "sidebar-link-active" : ""}`}
             >
               <Icon size={18} />
               <span>{label}</span>
             </button>
           ))}
         </nav>
+
         <div className="mt-auto pt-8 text-center text-[10px] leading-relaxed text-white/50">
           Sistema de Gestión Parroquial
           <br />
@@ -145,6 +167,7 @@ export default function AppShell({ children, activeView, onNavigate, onLogout }:
             <h1 className="ml-10 text-sm font-bold text-[#002B5C] sm:ml-0 sm:text-base">
               Parroquia San Juan Bautista
             </h1>
+
             <div className="relative">
               <button
                 onClick={() => setAccountOpen((open) => !open)}
@@ -153,12 +176,25 @@ export default function AppShell({ children, activeView, onNavigate, onLogout }:
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#002B5C] text-white">
                   <Users size={15} />
                 </span>
-                <span className="hidden sm:inline">Administrador</span>
+                <span className="hidden sm:inline">
+                  {user?.nombre_visible || "Administrador"}
+                </span>
                 <ChevronDown size={14} />
                 <span className="h-2 w-2 rounded-sm bg-green-600" />
               </button>
+
               {accountOpen && (
-                <div className="absolute right-0 mt-2 w-44 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                <div className="absolute right-0 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                  {user && (
+                    <div className="mb-1 border-b border-slate-100 px-3 py-1.5">
+                      <p className="truncate text-xs font-bold text-[#002B5C]">
+                        {user.nombre_visible}
+                      </p>
+                      <p className="text-[11px] capitalize text-slate-500">
+                        Rol: {user.rol}
+                      </p>
+                    </div>
+                  )}
                   <button
                     onClick={() => {
                       setAccountOpen(false);
@@ -174,8 +210,9 @@ export default function AppShell({ children, activeView, onNavigate, onLogout }:
             </div>
           </div>
         </header>
+
         <main className="mx-auto w-full max-w-[1380px] p-4 sm:p-6 lg:p-9">{children}</main>
       </div>
     </div>
   );
-}
+} 

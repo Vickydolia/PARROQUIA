@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useState, useEffect } from "react";
 import {
   ArrowLeft,
   Baby,
@@ -13,6 +13,7 @@ import {
   IdCard,
   MapPin,
   NotebookPen,
+  FileText,
   Pencil,
   Plus,
   Search,
@@ -20,6 +21,8 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
+import { API_URL } from "../../services/api";
+
 
 type Mode = "list" | "profile" | "edit" | "new";
 
@@ -44,7 +47,7 @@ const parishioners = [
   {
     id: "001",
     registrationDate: getCurrentDateTime(),
-    names: "María Fernanda",
+    names: "lucia Fernanda",
     lastNames: "Martínez López",
     dni: "0201-1992-00418",
     birth: "1992-08-14",
@@ -66,7 +69,7 @@ const parishioners = [
   {
     id: "002",
     registrationDate: getCurrentDateTime(),
-    names: "José Antonio",
+    names: "Joseph Antonio",
     lastNames: "Rivera García",
     dni: "0201-1987-01235",
     birth: "1987-02-22",
@@ -88,7 +91,7 @@ const parishioners = [
   {
     id: "003",
     registrationDate: getCurrentDateTime(),
-    names: "Ana Lucía",
+    names: "lili Lucía",
     lastNames: "Mejía Flores",
     dni: "0207-2001-00352",
     birth: "2001-11-06",
@@ -152,6 +155,38 @@ const parishioners = [
     },
   },
 ];
+
+
+const mapParishioner = (person: any) => ({
+  id: String(person.id),
+  registrationDate: person.creado_en
+    ? new Date(person.creado_en).toLocaleString("es-HN")
+    : person.fecha_registro ?? "",
+  names: person.nombres ?? "",
+  lastNames: person.apellidos ?? "",
+  dni: person.numero_identidad ?? "",
+  birth: person.fecha_nacimiento ?? "",
+  civilStatus: person.estado_civil ?? "",
+  sex:
+    person.sexo === "masculino"
+      ? "Hombre"
+      : person.sexo === "femenino"
+        ? "Mujer"
+        : "",
+  status: person.estado === "inactivo" ? "Inactivo" : "Activo",
+  phone: person.telefono ?? "",
+  emergencyPhone: person.telefono_emergencia ?? "",
+  address: person.direccion ?? "",
+  origin: person.lugar_origen ?? "",
+  observations: person.observaciones ?? "",
+  sacraments: {
+    bautismo: { registered: false, date: "" },
+    primeraComunion: { registered: false, date: "" },
+    confirmacion: { registered: false, date: "" },
+    matrimonio: { registered: false, date: "" },
+  },
+});
+
 
 const fields = [
   { label: "Nombres", name: "names", placeholder: "María Fernanda" },
@@ -274,7 +309,7 @@ function ListView({
 }
 return person.lastNames.toLowerCase().includes(needle);
     });
-  }, [filter, query]);
+  }, [filter, people, query]);
 
   return (
     <>
@@ -286,7 +321,7 @@ return person.lastNames.toLowerCase().includes(needle);
             <h2 className="text-[20px] font-bold">Listado de feligreses</h2>
           </div>
           <span className="inline-flex items-center gap-2 self-start rounded-full bg-[#4FA3E3] px-4 py-1.5 text-[11px] font-bold text-white">
-            <Users size={15} /> 1,250
+            <Users size={15} /> {people.length.toLocaleString("es-HN")}
           </span>
         </div>
 
@@ -431,7 +466,7 @@ return person.lastNames.toLowerCase().includes(needle);
           </table>
         </div>
         <div className="mt-5 flex flex-col gap-3 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-          <span>1 - {results.length} de 1,250 registros</span>
+          <span>1 - {results.length} de {people.length} registros</span>
           <div className="flex items-center gap-1">
             {["1", "2", "3", "…", "250"].map((page, index) => (
               <button
@@ -537,7 +572,16 @@ function HistoryTab({
                     onClick={() => onOpenCertificate(item.kind)}
                     className="text-[11px] font-bold text-[#0F5CA9] underline"
                   >
+                    <FileText size={12} />
                     Ver certificado
+                  </button>
+
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 rounded-lg border border-[#0F5CA9] px-3 py-2 text-[10px] font-bold text-[#002B5C]"
+                  >
+                    <Pencil size={12} />
+                    Editar acta
                   </button>
                 </>
               ) : (
@@ -666,39 +710,165 @@ function FormView({
   person: (typeof parishioners)[number] | null;
 }) {
   const editing = mode === "edit";
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  
+async function submit(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault();
 
-    const formData = new FormData(event.currentTarget);
+  const formData = new FormData(event.currentTarget);
 
-   const updatedPerson = {
-      id: editing && person ? person.id : String(Date.now()),
-      registrationDate: editing && person ? person.registrationDate : getCurrentDateTime(),
-      names: String(formData.get("names") || ""),
-      lastNames: String(formData.get("lastNames") || ""),
-      dni: String(formData.get("dni") || ""),
-      birth: String(formData.get("birth") || ""),
-      civilStatus: String(formData.get("civilStatus") || ""),
-      sex: String(formData.get("sex") || ""),
-      status: String(formData.get("status") || "Activo"),
-      phone: String(formData.get("phone") || ""),
-      emergencyPhone: String(formData.get("emergencyPhone") || ""),
-      address: String(formData.get("address") || ""),
-      origin: String(formData.get("origin") || ""),
-      observations: String(formData.get("observations") || ""),
-      sacraments: editing && person
-        ? person.sacraments
-        : {
-            bautismo: { registered: false, date: "" },
-            primeraComunion: { registered: false, date: "" },
-            confirmacion: { registered: false, date: "" },
-            matrimonio: { registered: false, date: "" },
-          },
-    };
+  const updatedPerson = {
+    id: editing && person ? person.id : String(Date.now()),
+    registrationDate: editing && person ? person.registrationDate : getCurrentDateTime(),
+    names: String(formData.get("names") || ""),
+    lastNames: String(formData.get("lastNames") || ""),
+    dni: String(formData.get("dni") || ""),
+    birth: String(formData.get("birth") || ""),
+    civilStatus: String(formData.get("civilStatus") || ""),
+    sex: String(formData.get("sex") || ""),
+    status: String(formData.get("status") || "Activo"),
+    phone: String(formData.get("phone") || ""),
+    emergencyPhone: String(formData.get("emergencyPhone") || ""),
+    address: String(formData.get("address") || ""),
+    origin: String(formData.get("origin") || ""),
+    observations: String(formData.get("observations") || ""),
+    sacraments: editing && person
+      ? person.sacraments
+      : {
+          bautismo: { registered: false, date: "" },
+          primeraComunion: { registered: false, date: "" },
+          confirmacion: { registered: false, date: "" },
+          matrimonio: { registered: false, date: "" },
+        },
+  };
 
-  onUpdatePerson(updatedPerson);
-  onSaveObservations(updatedPerson.observations);
-  onSaved();
+  // Conservamos el comportamiento actual de edición.
+  
+  if (editing) {
+    try {
+      const sexo = updatedPerson.sex === "Hombre"
+        ? "masculino"
+        : updatedPerson.sex === "Mujer"
+          ? "femenino"
+          : null;
+
+      const estadoCivil = updatedPerson.civilStatus
+        .toLowerCase()
+        .replace("sin especificar", "")
+        .trim();
+
+      const estadoCivilBD = estadoCivil
+        ? sexo === "femenino"
+          ? `${estadoCivil}a`
+          : estadoCivil
+        : null;
+
+        console.log("ID que se actualizará:", updatedPerson.id);
+console.log("Datos que se enviarán:", updatedPerson);
+
+      const respuesta = await fetch(`${API_URL}/feligreses/${updatedPerson.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          nombres: updatedPerson.names,
+          apellidos: updatedPerson.lastNames,
+          numero_identidad: updatedPerson.dni || null,
+          fecha_nacimiento: updatedPerson.birth || null,
+          sexo,
+          estado_civil: estadoCivilBD,
+          telefono: updatedPerson.phone || null,
+          telefono_emergencia: updatedPerson.emergencyPhone || null,
+          direccion: updatedPerson.address || null,
+          lugar_origen: updatedPerson.origin || null,
+          estado: updatedPerson.status === "Inactivo" ? "inactivo" : "activo",
+          observaciones: updatedPerson.observations || null,
+        }),
+      });
+
+      const datos = await respuesta.json();
+
+      if (!respuesta.ok) {
+        throw new Error(datos.error || "No se pudieron guardar los cambios.");
+      }
+
+      const feligresGuardado = mapParishioner(datos.feligres);
+
+      onUpdatePerson(feligresGuardado);
+      onSaveObservations(feligresGuardado.observations);
+      onSaved();
+    } catch (error) {
+      console.error("Error al modificar feligrés:", error);
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Ocurrió un error al guardar los cambios."
+      );
+    }
+
+    return;
+  }
+
+
+  try {
+    const sexo = updatedPerson.sex === "Hombre"
+      ? "masculino"
+      : updatedPerson.sex === "Mujer"
+        ? "femenino"
+        : null;
+
+    const estadoCivil = updatedPerson.civilStatus
+      .toLowerCase()
+      .replace("sin especificar", "")
+      .trim();
+
+    const estadoCivilBD = estadoCivil
+      ? sexo === "femenino"
+        ? `${estadoCivil}a`
+        : estadoCivil
+      : null;
+
+    const respuesta = await fetch(`${API_URL}/feligreses`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        nombres: updatedPerson.names,
+        apellidos: updatedPerson.lastNames,
+        numero_identidad: updatedPerson.dni || null,
+        fecha_nacimiento: updatedPerson.birth || null,
+        sexo,
+        estado_civil: estadoCivilBD,
+        telefono: updatedPerson.phone || null,
+        telefono_emergencia: updatedPerson.emergencyPhone || null,
+        direccion: updatedPerson.address || null,
+        lugar_origen: updatedPerson.origin || null,
+        estado: updatedPerson.status === "Inactivo" ? "inactivo" : "activo",
+        observaciones: updatedPerson.observations || null,
+      }),
+    });
+
+    const datos = await respuesta.json();
+
+    if (!respuesta.ok) {
+      throw new Error(datos.error || "No se pudo registrar el feligrés.");
+    }
+
+    const feligresGuardado = mapParishioner(datos.feligres);
+
+    onUpdatePerson(feligresGuardado);
+    onSaveObservations(feligresGuardado.observations);
+    onSaved();
+
+  } catch (error) {
+    console.error("Error al registrar feligrés:", error);
+    alert(
+      error instanceof Error
+        ? error.message
+        : "Ocurrió un error al registrar el feligrés."
+    );
+  }
 }
   return (
     <div className="mx-auto max-w-[680px]">
@@ -745,12 +915,12 @@ function FormView({
                 <select
                   name={field.name}
                   defaultValue={
-  editing && person
-    ? (person[field.name as keyof typeof person] as string) || (
-        field.name === "status" ? "Activo" : "--- Sin especificar ---"
-      )
-    : field.name === "status" ? "Activo" : "--- Sin especificar ---"
-}
+                    editing && person
+                      ? (person[field.name as keyof typeof person] as string) || (
+                          field.name === "status" ? "Activo" : "--- Sin especificar ---"
+                        )
+                      : field.name === "status" ? "Activo" : "--- Sin especificar ---"
+                  }
                   className="mt-2 h-9 w-full rounded-md border border-[#8DABB9] bg-white px-3 text-[12px] font-normal text-slate-700 outline-none focus:border-[#0F5CA9] focus:ring-2 focus:ring-[#4FA3E3]/20"
                 >
                   {(field.name === "civilStatus"
@@ -845,9 +1015,33 @@ function FormView({
 }
 
 function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: FeligresesProps) {
-  const [parishionerData, setParishionerData] = useState(parishioners);
+  const [parishionerData, setParishionerData] = useState<(typeof parishioners)[number][]>([]);
   const [observations, setObservations] = useState("");
   const [selectedPerson, setSelectedPerson] = useState<(typeof parishioners)[number] | null>(null);
+
+  useEffect(() => {
+    const cargarFeligreses = async () => {
+      try {
+        const respuesta = await fetch(`${API_URL}/feligreses`);
+
+        if (!respuesta.ok) {
+          throw new Error("No se pudieron cargar los feligreses.");
+        }
+
+        const datos = await respuesta.json();
+
+        const feligreses = datos.feligreses.map(mapParishioner);
+
+        setParishionerData(feligreses);
+      } catch (error) {
+        console.error("Error al cargar feligreses:", error);
+      }
+    };
+
+    cargarFeligreses();
+  }, []);
+
+  
   const handleSavePerson = (updatedPerson: (typeof parishioners)[number]) => {
     if (mode === "edit") {
       setParishionerData((current) =>
@@ -859,7 +1053,7 @@ function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: 
       setParishionerData((current) => [...current, updatedPerson]);
     }
 
-    setSelectedPerson(updatedPerson);
+    setSelectedPerson(null);
   };
   return (
     <section className="mx-auto w-full max-w-[1180px] px-4 py-7 sm:px-7">
@@ -873,10 +1067,10 @@ function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: 
       )}
       {mode === "profile" && (
         <ProfileView
-  onNavigate={onNavigate}
-  onOpenCertificate={onOpenCertificate}
-  person={selectedPerson ?? parishionerData[0]}
-/>
+          onNavigate={onNavigate}
+          onOpenCertificate={onOpenCertificate}
+          person={selectedPerson ?? parishionerData[0]}
+        />
       )}
       {(mode === "edit" || mode === "new") && (
         <FormView

@@ -1,4 +1,6 @@
 import { Baby, BookOpen, Church, Cross, HeartHandshake, TrendingUp, Users } from "lucide-react";
+import { useEffect, useState } from "react";
+import { API_URL } from "../../services/api";
 
 type DashboardProps = {
   onNavigate: (view: string) => void;
@@ -55,7 +57,51 @@ const cardClasses = {
   gold: "bg-[#F2E3BC] text-[#002B5C]",
 };
 
+
 function Dashboard({ onNavigate }: DashboardProps) {
+  const [totalFeligreses, setTotalFeligreses] = useState<number | null>(null);
+  const [totalesSacramentos, setTotalesSacramentos] = useState({
+    bautismo: 0,
+    comunion: 0,
+    confirmacion: 0,
+    matrimonio: 0,
+  });
+
+  useEffect(() => {
+    const cargarTotalFeligreses = async () => {
+      try {
+        const respuesta = await fetch(`${API_URL}/feligreses`);
+
+        if (!respuesta.ok) {
+          throw new Error("No se pudo obtener el total de feligreses.");
+        }
+
+        const datos = await respuesta.json();
+        setTotalFeligreses(datos.feligreses.length);
+      } catch (error) {
+        console.error("Error al cargar total de feligreses:", error);
+      }
+    };
+
+    cargarTotalFeligreses();
+    const cargarTotalesSacramentos = async () => {
+      try {
+        const respuesta = await fetch(`${API_URL}/sacramentos/totales`);
+
+        if (!respuesta.ok) {
+          throw new Error("No se pudieron obtener los totales de sacramentos.");
+        }
+
+        const datos = await respuesta.json();
+        setTotalesSacramentos(datos);
+      } catch (error) {
+        console.error("Error al cargar totales de sacramentos:", error);
+      }
+    };
+
+    cargarTotalesSacramentos();
+  }, []);
+
   return (
     <section className="mx-auto w-full max-w-[1180px] px-4 py-7 sm:px-7">
       <div className="mb-7">
@@ -84,7 +130,24 @@ function Dashboard({ onNavigate }: DashboardProps) {
                   <Icon size={39} strokeWidth={1.45} />
                 </div>
                 <div>
-                  <strong className="block text-[29px] leading-none">{card.value}</strong>
+                  <strong className="block text-[29px] leading-none">
+                    {card.label === "Feligreses registrados"
+                      ? totalFeligreses?.toLocaleString("es-HN") ?? "—"
+                      : card.label === "Registros sacramentales"
+                      ? (
+                          totalesSacramentos.bautismo +
+                          totalesSacramentos.comunion +
+                          totalesSacramentos.confirmacion +
+                          totalesSacramentos.matrimonio
+                        ).toLocaleString("es-HN")
+                      : card.label === "Bautismos"
+                        ? totalesSacramentos.bautismo.toLocaleString("es-HN")
+                        : card.label === "Primeras comuniones"
+                          ? totalesSacramentos.comunion.toLocaleString("es-HN")
+                          : card.label === "Confirmaciones"
+                            ? totalesSacramentos.confirmacion.toLocaleString("es-HN")
+                            : totalesSacramentos.matrimonio.toLocaleString("es-HN")}
+                  </strong>
                   <span className="mt-2 block text-[13px] font-semibold">{card.label}</span>
                 </div>
               </div>

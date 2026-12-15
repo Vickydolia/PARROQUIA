@@ -1,5 +1,6 @@
 import { BookOpen, Church, Eraser, Search, UsersRound } from "lucide-react";
-import { useRef, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { API_URL } from "../../services/api";
 
 type SacramentKind = "bautismo" | "comunion" | "confirmacion" | "matrimonio";
 
@@ -20,6 +21,17 @@ type Section = {
   title: string;
   fields: Field[];
 };
+
+type Parishioner = {
+  id: string;
+  name: string;
+  dni: string;
+  birth: string;
+  status: string;
+  address: string;
+};
+
+
 
 const sharedBookFields: Field[] = [
   { label: "Libro No.", type: "text" },

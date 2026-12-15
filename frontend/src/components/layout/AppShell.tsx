@@ -8,13 +8,14 @@ import {
   FileBarChart,
   History,
   Home,
+  KeyRound,
   LogOut,
   Menu,
   Settings,
   Users,
+  UserPlus,
   X,
 } from "lucide-react";
-
 import type { AuthUser } from "../../lib/auth";
 
 type AppShellProps = {
@@ -22,6 +23,7 @@ type AppShellProps = {
   activeView: string;
   user?: AuthUser | null;
   onNavigate: (view: string) => void;
+  onChangePassword: () => void;
   onLogout: () => void;
 };
 
@@ -31,8 +33,9 @@ const navigation = [
   { id: "solicitudes", label: "Solicitudes", icon: CalendarDays },
   { id: "certificados", label: "Certificados", icon: Award },
   { id: "agenda", label: "Agenda", icon: CalendarRange },
-  { id: "reportes", label: "Reportes", icon: FileBarChart },
-  { id: "logs", label: "Logs", icon: History },
+  { id: "reportes", label: "Registro por mes", icon: FileBarChart },
+  { id: "logs", label: "Eventos", icon: History },
+  { id: "administracion", label: "Administración", icon: UserPlus },
   { id: "configuracion", label: "Configuración", icon: Settings },
 ];
 
@@ -48,6 +51,7 @@ export default function AppShell({
   activeView,
   user,
   onNavigate,
+  onChangePassword,
   onLogout,
 }: AppShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -63,6 +67,9 @@ export default function AppShell({
     if (id === "feligreses-list") return activeView.startsWith("feligreses");
     return activeView === id;
   };
+
+  const displayName = user?.nombre_visible || user?.nombre_usuario || "Administrador";
+  const roleLabel = user?.rol;
 
   return (
     <div className="min-h-screen bg-[#f3f6fb] text-[#002B5C]">
@@ -142,16 +149,19 @@ export default function AppShell({
             </div>
           )}
 
-          {navigation.slice(2).map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => navigate(id)}
-              className={`sidebar-link ${isNavActive(id) ? "sidebar-link-active" : ""}`}
-            >
-              <Icon size={18} />
-              <span>{label}</span>
-            </button>
-          ))}
+          {navigation
+            .slice(2)
+            .filter(({ id }) => id !== "administracion" || !roleLabel || roleLabel === "administrador")
+            .map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => navigate(id)}
+                className={`sidebar-link ${isNavActive(id) ? "sidebar-link-active" : ""}`}
+              >
+                <Icon size={18} />
+                <span>{label}</span>
+              </button>
+            ))}
         </nav>
 
         <div className="mt-auto pt-8 text-center text-[10px] leading-relaxed text-white/50">
@@ -176,9 +186,7 @@ export default function AppShell({
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#002B5C] text-white">
                   <Users size={15} />
                 </span>
-                <span className="hidden sm:inline">
-                  {user?.nombre_visible || "Administrador"}
-                </span>
+                <span className="hidden sm:inline">{displayName}</span>
                 <ChevronDown size={14} />
                 <span className="h-2 w-2 rounded-sm bg-green-600" />
               </button>
@@ -188,13 +196,25 @@ export default function AppShell({
                   {user && (
                     <div className="mb-1 border-b border-slate-100 px-3 py-1.5">
                       <p className="truncate text-xs font-bold text-[#002B5C]">
-                        {user.nombre_visible}
+                        {displayName}
                       </p>
-                      <p className="text-[11px] capitalize text-slate-500">
-                        Rol: {user.rol}
-                      </p>
+                      {roleLabel && (
+                        <p className="text-[11px] capitalize text-slate-500">
+                          Rol: {roleLabel}
+                        </p>
+                      )}
                     </div>
                   )}
+                  <button
+                    onClick={() => {
+                      setAccountOpen(false);
+                      onChangePassword();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-slate-100"
+                  >
+                    <KeyRound size={16} />
+                    Cambiar contraseña
+                  </button>
                   <button
                     onClick={() => {
                       setAccountOpen(false);
@@ -215,4 +235,4 @@ export default function AppShell({
       </div>
     </div>
   );
-} 
+}

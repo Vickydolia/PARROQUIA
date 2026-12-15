@@ -2,15 +2,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, X } from "lucide-react";
 import AppShell from "./components/layout/AppShell";
 import ModalSystem, { type ModalKind } from "./components/modals/ModalSystem";
+import Administration from "./features/administracion";
 import Certificate from "./features/certificados/Certificate";
 import CertificadosSection from "./features/certificados/CertificadosSection";
+import ChangePassword from "./features/cuenta/ChangePassword";
 import Dashboard from "./features/dashboard";
 import Feligreses from "./features/feligreses";
 import Logs from "./features/logs";
 import Reports from "./features/reportes";
 import SacramentForm from "./features/sacramentos/SacramentForm";
 import Calendar from "./features/solicitudes";
-
+import { setApiToken } from "./lib/api";
+import { recordEvent } from "./lib/events";
 import {
   clearSession,
   fetchCurrentUser,
@@ -36,6 +39,8 @@ type View =
   | "certificados"
   | "reportes"
   | "logs"
+  | "administracion"
+  | "cambiar-contrasena"
   | "certificado-bautismo"
   | "certificado-comunion"
   | "certificado-confirmacion"
@@ -240,6 +245,7 @@ export default function App() {
         if (value <= 1) {
           window.clearInterval(timer);
           clearSession();
+          setApiToken(null);
           setAuthToken(null);
           setCurrentUser(null);
           setModal(null);
@@ -270,6 +276,10 @@ export default function App() {
   const closeModal = () => {
     setModal(null);
     resetInactivity();
+
+    if (view === "feligreses-edit") {
+      setView("feligreses-list");
+    }
   };
 
   const navigate = (requested: string) => {
@@ -278,6 +288,10 @@ export default function App() {
       return;
     }
     if (requested === "configuracion") {
+      setModal("permissions");
+      return;
+    }
+    if (requested === "administracion" && currentUser?.rol !== "administrador") {
       setModal("permissions");
       return;
     }
@@ -297,7 +311,28 @@ export default function App() {
       confirmacion: "sacramento-confirmacion",
       matrimonio: "sacramento-matrimonio",
     };
-    setView(normalized[requested] ?? (requested as View));
+    const nextView = normalized[requested] ?? (requested as View);
+    setView(nextView);
+    const viewLabels: Record<string, string> = {
+      dashboard: "Inicio",
+      "feligreses-list": "Feligreses",
+      "feligreses-profile": "Perfil de feligrés",
+      "feligreses-edit": "Edición de feligrés",
+      "feligreses-new": "Nuevo feligrés",
+      bautismo: "Bautismo",
+      "primera-comunion": "Primera Comunión",
+      confirmacion: "Confirmación",
+      matrimonio: "Matrimonio",
+      "sacramento-bautismo": "Bautismo",
+      "sacramento-comunion": "Primera Comunión",
+      "sacramento-confirmacion": "Confirmación",
+      "sacramento-matrimonio": "Matrimonio",
+      solicitudes: "Solicitudes",
+      reportes: "Registro por mes",
+      logs: "Eventos",
+      administracion: "Administración de usuarios",
+    };
+    recordEvent("activity", "Navegación", `Acceso al módulo: ${viewLabels[nextView] ?? nextView}`);
   };
 
   const saveRecord = () => {
@@ -319,6 +354,7 @@ export default function App() {
 
   const logout = () => {
     clearSession();
+    setApiToken(null);
     setAuthToken(null);
     setCurrentUser(null);
     setModal(null);
@@ -367,6 +403,10 @@ export default function App() {
     }
     if (view === "reportes") return <Reports />;
     if (view === "logs") return <Logs />;
+    if (view === "administracion") return <Administration />;
+    if (view === "cambiar-contrasena") {
+      return <ChangePassword onCancel={() => setView("dashboard")} />;
+    }
     return <Dashboard onNavigate={navigate} />;
   };
 
@@ -398,6 +438,7 @@ export default function App() {
           activeView={view}
           user={currentUser}
           onNavigate={navigate}
+          onChangePassword={() => navigate("cambiar-contrasena")}
           onLogout={() => setModal("logout")}
         >
           {renderView()}

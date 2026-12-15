@@ -46,6 +46,8 @@ type Parishioner = {
   address: string;
 };
 
+
+
 const sharedBookFields: Field[] = [
   { label: "Libro No.", type: "text" },
   { label: "Pág. / Folio", type: "text" },

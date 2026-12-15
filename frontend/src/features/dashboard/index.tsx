@@ -1,6 +1,7 @@
 import { Baby, BookOpen, Church, Cross, HeartHandshake, TrendingUp, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { getAppEvents, subscribeToAppEvents, type AppEvent } from "../../lib/events";
+import { apiFetch } from "../../lib/api";
 
 const chartMonths = [
   "Ene",
@@ -84,6 +85,13 @@ function Dashboard({ onNavigate }: DashboardProps) {
   const currentYear = new Date().getFullYear();
   const [year, setYear] = useState(currentYear);
   const [events, setEvents] = useState<AppEvent[]>(() => getAppEvents());
+  const [totalFeligreses, setTotalFeligreses] = useState<number | null>(null);
+  const [totalesSacramentos, setTotalesSacramentos] = useState({
+    bautismo: 0,
+    comunion: 0,
+    confirmacion: 0,
+    matrimonio: 0,
+  });
 
   useEffect(
     () =>
@@ -93,6 +101,63 @@ function Dashboard({ onNavigate }: DashboardProps) {
       ),
     [],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    const cargarTotales = async () => {
+      try {
+        const respuesta = await apiFetch("/feligreses");
+        if (!respuesta.ok) throw new Error("No se pudo obtener el total de feligreses.");
+        const datos: unknown = await respuesta.json();
+        if (
+          !datos ||
+          typeof datos !== "object" ||
+          !("feligreses" in datos) ||
+          !Array.isArray(datos.feligreses)
+        ) {
+          throw new Error("El servidor devolvió una lista de feligreses no válida.");
+        }
+        if (!cancelled) setTotalFeligreses(datos.feligreses.length);
+      } catch (error) {
+        console.error("Error al cargar total de feligreses:", error);
+      }
+
+      try {
+        const respuesta = await apiFetch("/sacramentos/totales");
+        if (!respuesta.ok) throw new Error("No se pudieron obtener los totales de sacramentos.");
+        const datos: unknown = await respuesta.json();
+        if (
+          !datos ||
+          typeof datos !== "object" ||
+          !("bautismo" in datos) ||
+          !("comunion" in datos) ||
+          !("confirmacion" in datos) ||
+          !("matrimonio" in datos) ||
+          typeof datos.bautismo !== "number" ||
+          typeof datos.comunion !== "number" ||
+          typeof datos.confirmacion !== "number" ||
+          typeof datos.matrimonio !== "number"
+        ) {
+          throw new Error("El servidor devolvió totales de sacramentos no válidos.");
+        }
+        if (!cancelled) {
+          setTotalesSacramentos({
+            bautismo: datos.bautismo,
+            comunion: datos.comunion,
+            confirmacion: datos.confirmacion,
+            matrimonio: datos.matrimonio,
+          });
+        }
+      } catch (error) {
+        console.error("Error al cargar totales de sacramentos:", error);
+      }
+    };
+
+    void cargarTotales();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const registeredEvents = useMemo(
     () => events.filter((event) => event.category === "record"),
@@ -157,7 +222,24 @@ function Dashboard({ onNavigate }: DashboardProps) {
                   <Icon size={39} strokeWidth={1.45} />
                 </div>
                 <div>
-                  <strong className="block text-[29px] leading-none">{card.value}</strong>
+                  <strong className="block text-[29px] leading-none">
+                    {card.label === "Feligreses registrados"
+                      ? (totalFeligreses?.toLocaleString("es-HN") ?? "—")
+                      : card.label === "Registros sacramentales"
+                        ? (
+                            totalesSacramentos.bautismo +
+                            totalesSacramentos.comunion +
+                            totalesSacramentos.confirmacion +
+                            totalesSacramentos.matrimonio
+                          ).toLocaleString("es-HN")
+                        : card.label === "Bautismos"
+                          ? totalesSacramentos.bautismo.toLocaleString("es-HN")
+                          : card.label === "Primeras comuniones"
+                            ? totalesSacramentos.comunion.toLocaleString("es-HN")
+                            : card.label === "Confirmaciones"
+                              ? totalesSacramentos.confirmacion.toLocaleString("es-HN")
+                              : totalesSacramentos.matrimonio.toLocaleString("es-HN")}
+                  </strong>
                   <span className="mt-2 block text-[13px] font-semibold">{card.label}</span>
                 </div>
               </div>

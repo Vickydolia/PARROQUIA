@@ -246,8 +246,14 @@ function ParishionerHeader({
           </div>
           <div>
             <h2 className="text-xl font-bold text-[#002B5C]">{person.names} {person.lastNames}</h2>
-            <span className="mt-1 inline-block rounded-full bg-[#9AF284] px-3 py-1 text-[10px] font-bold text-[#246A2B]">
-              Feligrés activo
+            <span
+              className={`mt-1 inline-block rounded-full px-3 py-1 text-[10px] font-bold ${
+                person.status === "Inactivo"
+                  ? "bg-red-100 text-red-700"
+                  : "bg-[#9AF284] text-[#246A2B]"
+              }`}
+            >
+              Feligrés {person.status === "Inactivo" ? "inactivo" : "activo"}
             </span>
           </div>
         </div>
@@ -299,6 +305,8 @@ function ListView({
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("dni");
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10; // Tamaño de página de paginacion
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return people;
@@ -310,6 +318,17 @@ function ListView({
 return person.lastNames.toLowerCase().includes(needle);
     });
   }, [filter, people, query]);
+  const totalPages = Math.max(1, Math.ceil(results.length / pageSize));
+
+  const startIndex = (currentPage - 1) * pageSize;
+
+  const paginatedResults = results.slice(
+    startIndex,
+    startIndex + pageSize
+  );
+
+  const displayedStart = results.length === 0 ? 0 : startIndex + 1;
+  const displayedEnd = Math.min(startIndex + pageSize, results.length);
 
   return (
     <>
@@ -334,7 +353,10 @@ return person.lastNames.toLowerCase().includes(needle);
               />
               <input
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setCurrentPage(1);
+                }}
                 className="h-10 w-full rounded-l-lg border border-[#9DB5C5] bg-white pl-10 pr-3 text-sm outline-none focus:border-[#0F5CA9]"
                 aria-label="Buscar feligreses"
               />
@@ -349,7 +371,10 @@ return person.lastNames.toLowerCase().includes(needle);
           </div>
           <button
             type="button"
-            onClick={() => setQuery("")}
+            onClick={() => {
+              setQuery("");
+              setCurrentPage(1);
+            }}
             className="rounded-lg border border-dashed border-[#0F5CA9] px-4 py-2 text-[11px] font-bold text-[#0F5CA9]"
           >
             Limpiar filtros
@@ -406,7 +431,7 @@ return person.lastNames.toLowerCase().includes(needle);
               </tr>
             </thead>
             <tbody>
-              {results.map((person) => (
+              {paginatedResults.map((person) => (
                 <tr
                   key={person.id}
                   className="border-b border-[#9EC4E2] text-slate-600 hover:bg-[#EEF6FC]"
@@ -432,9 +457,9 @@ return person.lastNames.toLowerCase().includes(needle);
                         type="button"
                         aria-label={`Ver perfil de ${person.names} ${person.lastNames}`}
                         onClick={() => {
-  onSelectPerson(person);
-  onNavigate("feligreses-profile");
-}}
+                          onSelectPerson(person);
+                          onNavigate("feligreses-profile");
+                        }}
                         className="flex size-7 items-center justify-center rounded-full bg-[#0F5CA9] text-white"
                       >
                         <Eye size={15} />
@@ -443,9 +468,9 @@ return person.lastNames.toLowerCase().includes(needle);
                         type="button"
                         aria-label={`Editar ${person.names} ${person.lastNames}`}
                         onClick={() => {
-  onSelectPerson(person);
-  onNavigate("feligreses-edit");
-}}
+                          onSelectPerson(person);
+                          onNavigate("feligreses-edit");
+                        }}
                         className="flex size-7 items-center justify-center rounded-full bg-[#F4CF2F] text-[#002B5C]"
                       >
                         <Pencil size={14} />
@@ -466,19 +491,32 @@ return person.lastNames.toLowerCase().includes(needle);
           </table>
         </div>
         <div className="mt-5 flex flex-col gap-3 text-[11px] text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-          <span>1 - {results.length} de {people.length} registros</span>
-          <div className="flex items-center gap-1">
-            {["1", "2", "3", "…", "250"].map((page, index) => (
-              <button
-                type="button"
-                key={`${page}-${index}`}
-                className={`size-7 rounded-md ${
-                  page === "1" ? "bg-[#0F5CA9] text-white" : "border border-slate-300 bg-white"
-                }`}
-              >
-                {page}
-              </button>
-            ))}
+          <span>
+            {displayedStart} - {displayedEnd} de {results.length} registros
+          </span>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+              disabled={currentPage === 1}
+              className="rounded-md border border-slate-300 bg-white px-3 py-2 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Anterior
+            </button>
+
+            <span className="px-2 font-semibold text-[#002B5C]">
+              Página {currentPage} de {totalPages}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+              disabled={currentPage >= totalPages}
+              className="rounded-md border border-slate-300 bg-white px-3 py-2 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              Siguiente
+            </button>
           </div>
         </div>
       </article>
@@ -741,6 +779,35 @@ async function submit(event: FormEvent<HTMLFormElement>) {
         },
   };
 
+  if (!editing) {
+    const camposFaltantes = [];
+
+    if (!updatedPerson.dni.trim()) camposFaltantes.push("DNI");
+    // if (!updatedPerson.phone.trim()) camposFaltantes.push("Teléfono");
+    if (!updatedPerson.origin.trim()) camposFaltantes.push("Lugar de origen");
+
+    if (
+      !updatedPerson.sex ||
+      updatedPerson.sex === "--- Sin especificar ---"
+    ) {
+      camposFaltantes.push("Sexo");
+    }
+
+    if (
+      !updatedPerson.civilStatus ||
+      updatedPerson.civilStatus === "--- Sin especificar ---"
+    ) {
+      camposFaltantes.push("Estado civil");
+    }
+
+    if (camposFaltantes.length > 0) {
+      alert(
+        `Completa los siguientes campos obligatorios: ${camposFaltantes.join(", ")}`
+      );
+      return;
+    }
+  }
+
   // Conservamos el comportamiento actual de edición.
   
   if (editing) {
@@ -860,6 +927,7 @@ console.log("Datos que se enviarán:", updatedPerson);
     onUpdatePerson(feligresGuardado);
     onSaveObservations(feligresGuardado.observations);
     onSaved();
+    onNavigate("feligreses-profile");
 
   } catch (error) {
     console.error("Error al registrar feligrés:", error);
@@ -966,10 +1034,10 @@ console.log("Datos que se enviarán:", updatedPerson);
                     }
                   }}
                   defaultValue={
-  editing && person
-    ? (person[field.name as keyof typeof person] as string) ?? ""
-    : undefined
-}
+                    editing && person
+                      ? (person[field.name as keyof typeof person] as string) ?? ""
+                      : undefined
+                  }
                   className="mt-2 h-9 w-full rounded-md border border-[#8DABB9] bg-white px-3 text-[12px] font-normal text-slate-700 outline-none focus:border-[#0F5CA9] focus:ring-2 focus:ring-[#4FA3E3]/20"
                 />
               )}
@@ -1053,7 +1121,7 @@ function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: 
       setParishionerData((current) => [...current, updatedPerson]);
     }
 
-    setSelectedPerson(null);
+    setSelectedPerson(updatedPerson);
   };
   return (
     <section className="mx-auto w-full max-w-[1180px] px-4 py-7 sm:px-7">

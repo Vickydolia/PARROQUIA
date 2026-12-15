@@ -21,7 +21,7 @@ import {
   UserRound,
   Users,
 } from "lucide-react";
-import { API_URL } from "../../services/api";
+import { API_URL } from "../../lib/api";
 
 
 type Mode = "list" | "profile" | "edit" | "new";

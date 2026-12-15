@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import {
   BookOpen,
   CalendarDays,
+  CalendarRange,
   ChevronDown,
   FileBarChart,
   History,
@@ -24,6 +25,7 @@ const navigation = [
   { id: "dashboard", label: "Inicio", icon: Home },
   { id: "feligreses-list", label: "Feligreses", icon: Users },
   { id: "solicitudes", label: "Solicitudes", icon: CalendarDays },
+  { id: "agenda", label: "Agenda", icon: CalendarRange },
   { id: "reportes", label: "Reportes", icon: FileBarChart },
   { id: "logs", label: "Logs", icon: History },
   { id: "configuracion", label: "Configuración", icon: Settings },

@@ -1,0 +1,47 @@
+{
+  "name": "sistema-parroquial-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ventana Electron para Sistema Parroquial alojado en Render",
+  "author": "Parroquia San Juan Bautista",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist:unsigned": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "hn.sanjuanbautista.sistemaparroquial",
+    "productName": "Sistema Parroquial",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Sistema Parroquial"
+    }
+  }
+}

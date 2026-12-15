@@ -8,6 +8,7 @@
     "preview": "pnpm --filter parroquia-frontend preview",
     "format": "pnpm --filter parroquia-frontend format",
     "backend:dev": "pnpm --filter parroquia-api dev",
-    "backend:start": "pnpm --filter parroquia-api start"
+    "backend:start": "pnpm --filter parroquia-api start",
+    "desktop:build": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\electron\\build-installer.ps1"
   }
 }

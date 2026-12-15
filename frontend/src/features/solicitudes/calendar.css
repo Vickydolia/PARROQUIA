@@ -1,0 +1,117 @@
+.calendar-print-page {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: letter portrait;
+    margin: 15mm;
+  }
+
+  body {
+    background: white !important;
+  }
+
+  body > * {
+    visibility: hidden;
+  }
+
+  .calendar-print-page,
+  .calendar-print-page * {
+    visibility: visible;
+  }
+
+  .calendar-screen {
+    display: none !important;
+  }
+
+  .calendar-print-page {
+    position: fixed;
+    inset: 0;
+    display: block;
+    padding: 0;
+    background: white;
+    color: #172033;
+    font-family: Arial, sans-serif;
+    font-size: 12pt;
+  }
+
+  .calendar-print-header {
+    border-bottom: 2px solid #002b5c;
+    padding-bottom: 12px;
+    text-align: center;
+  }
+
+  .calendar-print-header h1 {
+    color: #002b5c;
+    font-size: 19pt;
+    font-weight: 700;
+  }
+
+  .calendar-print-page h2 {
+    margin-top: 22px;
+    color: #002b5c;
+    font-size: 16pt;
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .calendar-print-date {
+    margin-top: 8px;
+    font-size: 13pt;
+    font-weight: 600;
+    text-align: center;
+    text-transform: capitalize;
+  }
+
+  .calendar-print-rule {
+    margin-top: 5px;
+    color: #475569;
+    font-size: 10pt;
+    text-align: center;
+  }
+
+  .calendar-print-page hr {
+    margin: 18px 0;
+    border-color: #cbd5e1;
+  }
+
+  .calendar-print-list {
+    padding-left: 24px;
+  }
+
+  .calendar-print-list li {
+    break-inside: avoid;
+    margin-bottom: 18px;
+    padding-left: 4px;
+  }
+
+  .calendar-print-kind {
+    margin-bottom: 5px;
+    color: #002b5c;
+    font-weight: 700;
+  }
+
+  .calendar-print-offered {
+    margin-top: 5px;
+    color: #475569;
+    font-size: 10pt;
+  }
+
+  .calendar-print-warning {
+    margin-top: 18px;
+    border: 1px solid #d97706;
+    padding: 10px;
+    color: #92400e;
+    font-size: 10pt;
+  }
+
+  .calendar-print-footer {
+    margin-top: 36px;
+    border-top: 1px solid #cbd5e1;
+    padding-top: 10px;
+    color: #64748b;
+    font-size: 9pt;
+    text-align: center;
+  }
+}

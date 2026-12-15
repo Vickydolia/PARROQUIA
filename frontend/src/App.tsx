@@ -222,6 +222,14 @@ export default function App() {
       setModal("permissions");
       return;
     }
+    if (requested === "agenda") {
+      window.open(
+        "https://calendar.google.com/calendar/u/0/r",
+        "parroquia-google-calendar",
+        "popup=yes,width=1200,height=850,resizable=yes",
+      );
+      return;
+    }
     const normalized: Record<string, View> = {
       feligreses: "feligreses-list",
       bautismo: "sacramento-bautismo",

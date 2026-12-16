@@ -6,6 +6,9 @@ import { apiFetch } from "../../lib/api";
 type Granularity = "day" | "month" | "year";
 type Bucket = { key: string; label: string; count: number };
 
+const REPORT_YEAR_START = 2026;
+const REPORT_YEAR_HORIZON = 50;
+
 const monthNames = Array.from({ length: 12 }, (_, index) =>
   new Intl.DateTimeFormat("es-HN", { month: "short" })
     .format(new Date(2026, index, 1))
@@ -108,9 +111,10 @@ function getCategoryLabel(event: AppEvent) {
 
 export default function Reports() {
   const now = new Date();
+  const currentYear = now.getFullYear();
   const [events, setEvents] = useState<AppEvent[]>([]);
   const [granularity, setGranularity] = useState<Granularity>("month");
-  const [year, setYear] = useState(now.getFullYear());
+  const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState(now.getMonth());
   const [selectedBucket, setSelectedBucket] = useState("");
   const [moduleFilter, setModuleFilter] = useState("Todos");
@@ -127,7 +131,9 @@ export default function Reports() {
         const result: unknown = await response.json();
         if (!response.ok) {
           throw new Error(
-            result && typeof result === "object" && "error" in result &&
+            result &&
+              typeof result === "object" &&
+              "error" in result &&
               typeof result.error === "string"
               ? result.error
               : "No se pudieron cargar los registros.",
@@ -197,16 +203,19 @@ export default function Reports() {
     () => [...new Set(registrationEvents.map((event) => event.module))].sort(),
     [registrationEvents],
   );
-  const years = useMemo(
-    () =>
-      [
-        ...new Set([
-          now.getFullYear(),
-          ...registrationEvents.map((event) => getLocalDateParts(event.occurredAt).year),
-        ]),
-      ].sort((left, right) => right - left),
-    [now, registrationEvents],
-  );
+  const years = useMemo(() => {
+    const lastYear = Math.max(currentYear, REPORT_YEAR_START) + REPORT_YEAR_HORIZON;
+    const availableYears = Array.from(
+      { length: lastYear - REPORT_YEAR_START + 1 },
+      (_, index) => REPORT_YEAR_START + index,
+    );
+    return [
+      ...new Set([
+        ...availableYears,
+        ...registrationEvents.map((event) => getLocalDateParts(event.occurredAt).year),
+      ]),
+    ].sort((left, right) => left - right);
+  }, [currentYear, registrationEvents]);
   useEffect(() => {
     if (!loading && years.length > 0 && !years.includes(year)) {
       setYear(years[0]);
@@ -272,7 +281,8 @@ export default function Reports() {
         `Vista: ${periodName(granularity)} · Generado: ${formatDateTime(new Date().toISOString())}`;
       summary.getCell("A2").font = { italic: true, color: { argb: "FF526477" } };
       summary.mergeCells("A3:C3");
-      summary.getCell("A3").value = `Fuente: base de datos parroquial · Total en el periodo: ${total}`;
+      summary.getCell("A3").value =
+        `Fuente: base de datos parroquial · Total en el periodo: ${total}`;
       summary.getCell("A3").font = { color: { argb: "FF526477" } };
       summary.addRow([]);
       summary.addRow(["Periodo", "Registros", "Frecuencia"]);

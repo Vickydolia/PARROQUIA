@@ -175,7 +175,10 @@ const mapParishioner = (person: any) => ({
   lastNames: person.apellidos ?? "",
   dni: person.numero_identidad ?? "",
   birth: person.fecha_nacimiento ?? "",
-  civilStatus: person.estado_civil ?? "",
+  civilStatus:
+    ["Soltero", "Casado", "Viudo", "Divorciado"].find((o) =>
+      person.estado_civil?.toLowerCase().startsWith(o.slice(0, -1).toLowerCase()),
+    ) ?? "",
   sex: person.sexo === "masculino" ? "Hombre" : person.sexo === "femenino" ? "Mujer" : "",
   status: person.estado === "inactivo" ? "Inactivo" : "Activo",
   phone: person.telefono ?? "",
@@ -477,17 +480,7 @@ function ListView({
                       >
                         <Pencil size={14} />
                       </button>
-                      <button
-                        type="button"
-                        aria-label={`Eliminar ${person.names} ${person.lastNames}`}
-                        onClick={() => {
-                          recordEvent("activity", "Feligreses", "Solicitud de eliminación");
-                          onDelete();
-                        }}
-                        className="flex size-7 items-center justify-center rounded-full bg-[#CF3D32] text-white"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      
                     </div>
                   </td>
                 </tr>
@@ -892,14 +885,12 @@ function FormView({
         : updatedPerson.sex === "Mujer"
           ? "femenino"
           : null;
-    const estadoCivil = updatedPerson.civilStatus
-      .toLowerCase()
-      .replace("sin especificar", "")
-      .trim();
+    const estadoCivil = updatedPerson.civilStatus.startsWith("---")
+      ? ""
+      : updatedPerson.civilStatus.toLowerCase().replace(/o$/, "");
+
     const estadoCivilBD = estadoCivil
-      ? sexo === "femenino"
-        ? `${estadoCivil}a`
-        : estadoCivil
+      ? estadoCivil + (sexo === "femenino" ? "a" : "o")
       : null;
 
     try {

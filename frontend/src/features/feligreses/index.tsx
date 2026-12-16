@@ -1003,8 +1003,11 @@ function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: 
   const [parishionerData, setParishionerData] = useState<(typeof parishioners)[number][]>([]);
   const [observations, setObservations] = useState("");
   const [selectedPerson, setSelectedPerson] = useState<(typeof parishioners)[number] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const cargarFeligreses = async () => {
       try {
         const respuesta = await apiFetch("/feligreses");
@@ -1025,13 +1028,25 @@ function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: 
 
         const feligreses = datos.feligreses.map(mapParishioner);
 
-        setParishionerData(feligreses);
+        if (!cancelled) setParishionerData(feligreses);
       } catch (error) {
         console.error("Error al cargar feligreses:", error);
+        if (!cancelled) {
+          setLoadError(
+            error instanceof Error
+              ? error.message
+              : "No se pudieron cargar los feligreses desde el servidor.",
+          );
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     };
 
-    cargarFeligreses();
+    void cargarFeligreses();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleSavePerson = (updatedPerson: (typeof parishioners)[number]) => {
@@ -1048,12 +1063,27 @@ function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: 
   return (
     <section className="mx-auto w-full max-w-[1180px] px-4 py-7 sm:px-7">
       {mode === "list" && (
-        <ListView
-          onNavigate={onNavigate}
-          onDelete={onDelete}
-          people={parishionerData}
-          onSelectPerson={setSelectedPerson}
-        />
+        <>
+          {loading && (
+            <p role="status" className="mb-4 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-900">
+              Cargando feligreses desde la base de datos…
+            </p>
+          )}
+          {loadError && (
+            <p
+              role="alert"
+              className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+            >
+              No se pudo cargar el listado de feligreses: {loadError}
+            </p>
+          )}
+          <ListView
+            onNavigate={onNavigate}
+            onDelete={onDelete}
+            people={parishionerData}
+            onSelectPerson={setSelectedPerson}
+          />
+        </>
       )}
       {mode === "profile" && (
         <ProfileView

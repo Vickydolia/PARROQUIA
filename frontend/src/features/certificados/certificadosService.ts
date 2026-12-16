@@ -36,59 +36,6 @@ export interface PaqueteCertificadosFeligres {
   matrimonioData: CertificadoMatrimonioData;
 }
 
-const FELIGRESES_RESPALDO: Record<string, unknown>[] = [
-  {
-    id: "001",
-    names: "María Fernanda",
-    lastNames: "Martínez López",
-    dni: "0201-1992-00418",
-    birth: "1992-08-14",
-    status: "Activo",
-    address: "Barrio El Centro, Trujillo, Colón",
-    origin: "Trujillo, Colón",
-  },
-  {
-    id: "002",
-    names: "José Antonio",
-    lastNames: "Rivera García",
-    dni: "0201-1987-01235",
-    birth: "1987-02-22",
-    status: "Activo",
-    address: "Barrio Cristales, Trujillo, Colón",
-    origin: "Trujillo, Colón",
-  },
-  {
-    id: "003",
-    names: "Ana Lucía",
-    lastNames: "Mejía Flores",
-    dni: "0207-2001-00352",
-    birth: "2001-11-06",
-    status: "Activo",
-    address: "Santa Fe, Colón",
-    origin: "Santa Fe, Colón",
-  },
-  {
-    id: "004",
-    names: "Carlos Enrique",
-    lastNames: "Pineda Reyes",
-    dni: "0201-1979-00873",
-    birth: "1979-05-30",
-    status: "Inactivo",
-    address: "Barrio San Martín, Trujillo, Colón",
-    origin: "Trujillo, Colón",
-  },
-  {
-    id: "005",
-    names: "Sofía Isabel",
-    lastNames: "Hernández Cruz",
-    dni: "0204-1998-00196",
-    birth: "1998-09-19",
-    status: "Activo",
-    address: "Santa Rosa de Aguán, Colón",
-    origin: "Santa Rosa de Aguán, Colón",
-  },
-];
-
 const MESES_ES = [
   "enero",
   "febrero",
@@ -191,9 +138,10 @@ function getRecordDate(rec: Record<string, unknown> | null): string {
 
 function extractArray(payload: unknown): Record<string, unknown>[] {
   if (Array.isArray(payload)) {
-    return payload.filter(
-      (item): item is Record<string, unknown> => Boolean(item && typeof item === "object"),
-    );
+    if (!payload.every((item) => item && typeof item === "object" && !Array.isArray(item))) {
+      throw new Error("El servidor devolvió registros con un formato no válido.");
+    }
+    return payload as Record<string, unknown>[];
   }
   if (payload && typeof payload === "object") {
     const obj = payload as Record<string, unknown>;
@@ -208,32 +156,37 @@ function extractArray(payload: unknown): Record<string, unknown>[] {
       "records",
     ]) {
       if (Array.isArray(obj[key])) {
-        return (obj[key] as unknown[]).filter(
-          (item): item is Record<string, unknown> => Boolean(item && typeof item === "object"),
-        );
+        return extractArray(obj[key]);
       }
     }
   }
-  return [];
+  throw new Error("El servidor devolvió una respuesta sin una lista de registros.");
 }
 
-async function fetchJsonTryPaths(paths: string[]): Promise<unknown | null> {
-  for (const path of paths) {
-    try {
-      const res = await fetch(`${API_URL}${path}`, { headers: getAuthHeaders() });
-      if (res.ok) {
-        return await res.json();
-      }
-    } catch {
-      // Intenta la siguiente ruta candidata
+async function fetchJsonTryPaths(paths: string[]): Promise<unknown> {
+  for (let index = 0; index < paths.length; index += 1) {
+    const res = await fetch(`${API_URL}${paths[index]}`, { headers: getAuthHeaders() });
+    if (res.status === 404 && index < paths.length - 1) {
+      continue;
     }
+    if (!res.ok) {
+      const payload: unknown = await res.json().catch(() => null);
+      const error =
+        payload &&
+        typeof payload === "object" &&
+        "error" in payload &&
+        typeof payload.error === "string"
+          ? payload.error
+          : `La consulta falló (HTTP ${res.status}).`;
+      throw new Error(error);
+    }
+    return res.json();
   }
-  return null;
+  throw new Error("No se encontró una ruta disponible para consultar los registros.");
 }
 
 function normalizeFeligres(
   item: Record<string, unknown>,
-  idx: number,
 ): FeligresCertificadoItem {
   const nombres = asString(
     item.names ?? item.nombres ?? item.nombre ?? item.first_name,
@@ -241,13 +194,16 @@ function normalizeFeligres(
   const apellidos = asString(
     item.lastNames ?? item.apellidos ?? item.apellido ?? item.last_name,
   );
+  const id = asString(item.id ?? item.feligres_id ?? item.id_feligres);
+  if (!id) {
+    throw new Error("El servidor devolvió un feligrés sin identificador.");
+  }
   const nombreCompleto =
     asString(item.nombre_completo ?? item.nombreCompleto) ||
-    [nombres, apellidos].filter(Boolean).join(" ") ||
-    `Feligrés ${idx + 1}`;
+    [nombres, apellidos].filter(Boolean).join(" ");
 
   return {
-    id: asString(item.id ?? item.feligres_id ?? item.id_feligres ?? idx + 1),
+    id,
     nombreCompleto,
     nombres,
     apellidos,
@@ -262,10 +218,6 @@ function normalizeFeligres(
   };
 }
 
-function getFallbackFeligreses(): FeligresCertificadoItem[] {
-  return FELIGRESES_RESPALDO.map((p, idx) => normalizeFeligres(p, idx));
-}
-
 export async function buscarFeligreses(
   termino = "",
   filtro: "dni" | "nombre" | "apellido" = "nombre",
@@ -273,12 +225,15 @@ export async function buscarFeligreses(
   const trimmed = termino.trim();
   const q = encodeURIComponent(trimmed);
   const searchPaths = trimmed
-    ? [`/feligreses/buscar?q=${q}`, `/feligreses?search=${q}&filtro=${filtro}`]
+    ? [
+        `/feligreses/buscar?q=${q}&filtro=${filtro}`,
+        `/feligreses?search=${q}&filtro=${filtro}`,
+      ]
     : [`/feligreses`];
 
   const payload = await fetchJsonTryPaths(searchPaths);
   const apiList = extractArray(payload).map(normalizeFeligres);
-  const list = apiList.length > 0 ? apiList : getFallbackFeligreses();
+  const list = apiList;
 
   const needle = trimmed.toLowerCase();
   if (!needle) return list;

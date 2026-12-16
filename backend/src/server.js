@@ -504,6 +504,500 @@ function requireOperator(request, response, next) {
   return next();
 }
 
+function parseParishionerInput(body) {
+  const {
+    nombres,
+    apellidos,
+    numero_identidad,
+    fecha_nacimiento,
+    sexo,
+    estado_civil,
+    telefono,
+    telefono_emergencia,
+    direccion,
+    lugar_origen,
+    estado,
+    observaciones,
+  } = body ?? {};
+  const optionalFields = {
+    numero_identidad,
+    estado_civil,
+    telefono,
+    telefono_emergencia,
+    direccion,
+    lugar_origen,
+    observaciones,
+  };
+  for (const [field, value] of Object.entries(optionalFields)) {
+    if (value != null && typeof value !== "string") {
+      return { error: `El campo ${field} no es válido.` };
+    }
+  }
+  if (fecha_nacimiento != null && typeof fecha_nacimiento !== "string") {
+    return { error: "La fecha de nacimiento no es válida." };
+  }
+  if (sexo != null && typeof sexo !== "string") {
+    return { error: "El sexo indicado no es válido." };
+  }
+  const optionalText = (value) =>
+    typeof value === "string" && value.trim() ? value.trim() : null;
+  const values = {
+    nombres: typeof nombres === "string" ? nombres.trim() : "",
+    apellidos: typeof apellidos === "string" ? apellidos.trim() : "",
+    numero_identidad: optionalText(numero_identidad),
+    fecha_nacimiento:
+      typeof fecha_nacimiento === "string" && fecha_nacimiento.trim()
+        ? fecha_nacimiento.trim()
+        : null,
+    sexo: typeof sexo === "string" && sexo.trim() ? sexo.trim() : null,
+    estado_civil: optionalText(estado_civil),
+    telefono: optionalText(telefono),
+    telefono_emergencia: optionalText(telefono_emergencia),
+    direccion: optionalText(direccion),
+    lugar_origen: optionalText(lugar_origen),
+    estado: estado ?? "activo",
+    observaciones: optionalText(observaciones),
+  };
+
+  if (!values.nombres || values.nombres.length > 160) {
+    return { error: "Los nombres son obligatorios y no pueden superar 160 caracteres." };
+  }
+  if (!values.apellidos || values.apellidos.length > 160) {
+    return { error: "Los apellidos son obligatorios y no pueden superar 160 caracteres." };
+  }
+  if (values.numero_identidad && values.numero_identidad.length > 40) {
+    return { error: "El número de identidad no puede superar 40 caracteres." };
+  }
+  if (values.fecha_nacimiento !== null && !isValidDate(values.fecha_nacimiento)) {
+    return { error: "La fecha de nacimiento no es válida." };
+  }
+  if (values.sexo !== null && !["femenino", "masculino", "otro", "no_especificado"].includes(values.sexo)) {
+    return { error: "El sexo indicado no es válido." };
+  }
+  if (values.estado !== "activo" && values.estado !== "inactivo") {
+    return { error: "El estado del feligrés no es válido." };
+  }
+  if (values.estado_civil && values.estado_civil.length > 40) {
+    return { error: "El estado civil no puede superar 40 caracteres." };
+  }
+  if (values.telefono && values.telefono.length > 40) {
+    return { error: "El teléfono no puede superar 40 caracteres." };
+  }
+  if (values.telefono_emergencia && values.telefono_emergencia.length > 40) {
+    return { error: "El teléfono de emergencia no puede superar 40 caracteres." };
+  }
+  if (values.lugar_origen && values.lugar_origen.length > 180) {
+    return { error: "El lugar de origen no puede superar 180 caracteres." };
+  }
+
+  return { value: values };
+}
+
+function parsePositiveId(value) {
+  return typeof value === "string" && /^[1-9]\d*$/.test(value) ? value : null;
+}
+
+const parishionerSelect = `id::text AS id, nombres, apellidos, numero_identidad,
+  TO_CHAR(fecha_nacimiento, 'YYYY-MM-DD') AS fecha_nacimiento, sexo, estado_civil,
+  telefono, telefono_emergencia, direccion, lugar_origen, estado,
+  TO_CHAR(fecha_registro, 'YYYY-MM-DD') AS fecha_registro, observaciones, creado_en`;
+
+app.get("/feligreses", async (request, response) => {
+  try {
+    const result = await pool.query(
+      `SELECT ${parishionerSelect}
+       FROM feligreses
+       WHERE parroquia_id = $1
+       ORDER BY apellidos, nombres, id`,
+      [request.user.parishId],
+    );
+    return response.status(200).json({ feligreses: result.rows });
+  } catch (error) {
+    console.error("Error al consultar feligreses:", error.message);
+    return response.status(500).json({ error: "No se pudieron consultar los feligreses." });
+  }
+});
+
+app.get("/feligreses/buscar", async (request, response) => {
+  const termino = typeof request.query.q === "string" ? request.query.q.trim() : "";
+  const filtro = request.query.filtro;
+  if (!termino) {
+    return response.status(400).json({ error: "Debe escribir un término de búsqueda." });
+  }
+  const columnas = {
+    nombre: "CONCAT_WS(' ', nombres, apellidos)",
+    apellido: "apellidos",
+    dni: "numero_identidad",
+  };
+  if (
+    filtro != null &&
+    (typeof filtro !== "string" || !Object.prototype.hasOwnProperty.call(columnas, filtro))
+  ) {
+    return response.status(400).json({ error: "El filtro de búsqueda no es válido." });
+  }
+  const columna =
+    typeof filtro === "string"
+      ? columnas[filtro]
+      : "((CONCAT_WS(' ', nombres, apellidos) ILIKE $2) OR (numero_identidad ILIKE $2))";
+
+  try {
+    const result = await pool.query(
+      `SELECT ${parishionerSelect}
+       FROM feligreses
+       WHERE parroquia_id = $1 AND ${columna}${typeof filtro === "string" ? " ILIKE $2" : ""}
+       ORDER BY apellidos, nombres, id
+       LIMIT 50`,
+      [request.user.parishId, `%${termino}%`],
+    );
+    return response.status(200).json({ resultados: result.rows });
+  } catch (error) {
+    console.error("Error al buscar feligreses:", error.message);
+    return response.status(500).json({ error: "No se pudieron buscar los feligreses." });
+  }
+});
+
+app.post("/feligreses", requireOperator, async (request, response) => {
+  const parsed = parseParishionerInput(request.body);
+  if (parsed.error) {
+    return response.status(400).json({ error: parsed.error });
+  }
+  const value = parsed.value;
+
+  try {
+    const result = await pool.query(
+      `INSERT INTO feligreses (
+         parroquia_id, nombres, apellidos, numero_identidad, fecha_nacimiento, sexo,
+         estado_civil, telefono, telefono_emergencia, direccion, lugar_origen, estado,
+         observaciones, creado_por
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       RETURNING ${parishionerSelect}`,
+      [
+        request.user.parishId, value.nombres, value.apellidos, value.numero_identidad,
+        value.fecha_nacimiento, value.sexo, value.estado_civil, value.telefono,
+        value.telefono_emergencia, value.direccion, value.lugar_origen, value.estado,
+        value.observaciones, request.user.id,
+      ],
+    );
+    return response.status(201).json({ feligres: result.rows[0] });
+  } catch (error) {
+    if (error.code === "23505") {
+      return response.status(409).json({ error: "Ya existe un feligrés con ese número de identidad." });
+    }
+    console.error("Error al crear feligrés:", error.message);
+    return response.status(500).json({ error: "No se pudo registrar el feligrés." });
+  }
+});
+
+app.put("/feligreses/:id", requireOperator, async (request, response) => {
+  const id = parsePositiveId(request.params.id);
+  const parsed = parseParishionerInput(request.body);
+  if (!id) {
+    return response.status(400).json({ error: "El ID del feligrés no es válido." });
+  }
+  if (parsed.error) {
+    return response.status(400).json({ error: parsed.error });
+  }
+  const value = parsed.value;
+
+  try {
+    const result = await pool.query(
+      `UPDATE feligreses
+       SET nombres = $3, apellidos = $4, numero_identidad = $5, fecha_nacimiento = $6,
+           sexo = $7, estado_civil = $8, telefono = $9, telefono_emergencia = $10,
+           direccion = $11, lugar_origen = $12, estado = $13, observaciones = $14,
+           actualizado_por = $15, actualizado_en = NOW()
+       WHERE id = $1 AND parroquia_id = $2
+       RETURNING ${parishionerSelect}`,
+      [
+        id, request.user.parishId, value.nombres, value.apellidos, value.numero_identidad,
+        value.fecha_nacimiento, value.sexo, value.estado_civil, value.telefono,
+        value.telefono_emergencia, value.direccion, value.lugar_origen, value.estado,
+        value.observaciones, request.user.id,
+      ],
+    );
+    if (result.rowCount === 0) {
+      return response.status(404).json({ error: "No se encontró el feligrés." });
+    }
+    return response.status(200).json({ feligres: result.rows[0] });
+  } catch (error) {
+    if (error.code === "23505") {
+      return response.status(409).json({ error: "Ya existe un feligrés con ese número de identidad." });
+    }
+    console.error("Error al actualizar feligrés:", error.message);
+    return response.status(500).json({ error: "No se pudieron guardar los cambios." });
+  }
+});
+
+app.get("/feligreses/:id/sacramentos", async (request, response) => {
+  const id = parsePositiveId(request.params.id);
+  if (!id) {
+    return response.status(400).json({ error: "El ID del feligrés no es válido." });
+  }
+
+  try {
+    const person = await pool.query(
+      "SELECT id FROM feligreses WHERE id = $1 AND parroquia_id = $2",
+      [id, request.user.parishId],
+    );
+    if (person.rowCount === 0) {
+      return response.status(404).json({ error: "No se encontró el feligrés." });
+    }
+
+    const result = await pool.query(
+      `SELECT rs.id::text AS id, rs.tipo_sacramento,
+              CASE WHEN rs.feligres_id = $1 THEN rs.feligres_id ELSE $1 END::text AS feligres_id,
+              TO_CHAR(rs.fecha_evento, 'YYYY-MM-DD') AS fecha_evento, rs.lugar_evento,
+              rs.oficiante, rs.numero_libro, rs.pagina_folio, rs.numero_partida,
+              rs.lugar_emision, TO_CHAR(rs.fecha_emision, 'YYYY-MM-DD') AS fecha_emision,
+              rs.observaciones, rs.datos_adicionales,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                  'feligres_id', ps.feligres_id::text,
+                  'rol_participacion', ps.rol_participacion,
+                  'nombre_completo', ps.nombre_completo
+                ) ORDER BY ps.id)
+                FROM participantes_sacramentos ps
+                WHERE ps.registro_sacramental_id = rs.id
+              ), '[]'::json) AS participantes
+       FROM registros_sacramentales rs
+       WHERE rs.parroquia_id = $2
+         AND (
+           rs.feligres_id = $1
+           OR EXISTS (
+             SELECT 1 FROM participantes_sacramentos ps
+             WHERE ps.registro_sacramental_id = rs.id AND ps.feligres_id = $1
+           )
+         )
+       ORDER BY rs.fecha_evento DESC, rs.id DESC`,
+      [id, request.user.parishId],
+    );
+    return response.status(200).json({ sacramentos: result.rows });
+  } catch (error) {
+    console.error("Error al consultar sacramentos del feligrés:", error.message);
+    return response.status(500).json({ error: "No se pudieron consultar los sacramentos." });
+  }
+});
+
+app.get("/sacramentos/totales", async (request, response) => {
+  try {
+    const result = await pool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE tipo_sacramento = 'bautismo') AS bautismo,
+         COUNT(*) FILTER (WHERE tipo_sacramento = 'comunion') AS comunion,
+         COUNT(*) FILTER (WHERE tipo_sacramento = 'confirmacion') AS confirmacion,
+         COUNT(*) FILTER (WHERE tipo_sacramento = 'matrimonio') AS matrimonio
+       FROM registros_sacramentales
+       WHERE parroquia_id = $1`,
+      [request.user.parishId],
+    );
+    const totals = result.rows[0];
+    return response.status(200).json({
+      bautismo: Number(totals.bautismo),
+      comunion: Number(totals.comunion),
+      confirmacion: Number(totals.confirmacion),
+      matrimonio: Number(totals.matrimonio),
+    });
+  } catch (error) {
+    console.error("Error al consultar totales sacramentales:", error.message);
+    return response.status(500).json({ error: "No se pudieron consultar los totales sacramentales." });
+  }
+});
+
+app.post("/sacramentos", requireOperator, async (request, response) => {
+  const {
+    tipo_sacramento,
+    feligres_id,
+    fecha_evento,
+    lugar_evento,
+    oficiante,
+    numero_libro,
+    pagina_folio,
+    numero_partida,
+    lugar_emision,
+    fecha_emision,
+    observaciones,
+    datos_adicionales,
+    participantes,
+  } = request.body ?? {};
+  const tiposPermitidos = ["bautismo", "comunion", "confirmacion", "matrimonio"];
+  const lugarEventoId = parsePositiveId(lugar_evento);
+
+  if (!tiposPermitidos.includes(tipo_sacramento)) {
+    return response.status(400).json({ error: "Tipo de sacramento no válido." });
+  }
+  if (!isValidDate(fecha_evento) || !lugarEventoId) {
+    return response.status(400).json({ error: "La fecha o parroquia de la celebración no es válida." });
+  }
+  if (typeof oficiante !== "string" || !oficiante.trim() || oficiante.trim().length > 180) {
+    return response.status(400).json({ error: "El nombre del oficiante es obligatorio y no puede superar 180 caracteres." });
+  }
+  if (fecha_emision != null && fecha_emision !== "" && !isValidDate(fecha_emision)) {
+    return response.status(400).json({ error: "La fecha de emisión no es válida." });
+  }
+  if (
+    ![numero_libro, pagina_folio, numero_partida].every(
+      (value) => value == null || value === "" || (typeof value === "string" && value.trim().length <= 40),
+    ) ||
+    (lugar_emision != null &&
+      lugar_emision !== "" &&
+      (typeof lugar_emision !== "string" || lugar_emision.trim().length > 180)) ||
+    (observaciones != null && typeof observaciones !== "string")
+  ) {
+    return response.status(400).json({ error: "Uno o más datos del registro no son válidos." });
+  }
+  if (
+    datos_adicionales != null &&
+    (typeof datos_adicionales !== "object" || Array.isArray(datos_adicionales))
+  ) {
+    return response.status(400).json({ error: "Los datos adicionales no tienen un formato válido." });
+  }
+  if (!Array.isArray(participantes) || participantes.length > 100) {
+    return response.status(400).json({ error: "La lista de participantes no es válida." });
+  }
+
+  const feligresId = feligres_id == null ? null : parsePositiveId(String(feligres_id));
+  if (feligres_id != null && !feligresId) {
+    return response.status(400).json({ error: "El ID del feligrés no es válido." });
+  }
+  if (tipo_sacramento === "matrimonio" && feligresId !== null) {
+    return response.status(400).json({ error: "El matrimonio debe guardar los contrayentes como participantes." });
+  }
+
+  const normalizedParticipants = [];
+  for (const participant of participantes) {
+    if (
+      !participant ||
+      typeof participant.rol_participacion !== "string" ||
+      !participant.rol_participacion.trim() ||
+      participant.rol_participacion.trim().length > 40 ||
+      typeof participant.nombre_completo !== "string" ||
+      !participant.nombre_completo.trim() ||
+      participant.nombre_completo.trim().length > 240
+    ) {
+      return response.status(400).json({ error: "Hay participantes con información incompleta o no válida." });
+    }
+    const participantId =
+      participant.feligres_id == null
+        ? null
+        : parsePositiveId(String(participant.feligres_id));
+    if (participant.feligres_id != null && !participantId) {
+      return response.status(400).json({ error: "El ID de un participante no es válido." });
+    }
+    normalizedParticipants.push({
+      feligres_id: participantId,
+      rol_participacion: participant.rol_participacion.trim(),
+      nombre_completo: participant.nombre_completo.trim(),
+    });
+  }
+
+  const rolesTitular = {
+    bautismo: "bautizado",
+    comunion: "comulgante",
+    confirmacion: "confirmado",
+  };
+  if (
+    tipo_sacramento !== "matrimonio" &&
+    !normalizedParticipants.some(
+      (participant) => participant.rol_participacion === rolesTitular[tipo_sacramento],
+    )
+  ) {
+    return response.status(400).json({ error: "Debe ingresar los datos de la persona del sacramento." });
+  }
+  if (tipo_sacramento === "matrimonio") {
+    const esposo = normalizedParticipants.find((participant) => participant.rol_participacion === "esposo");
+    const esposa = normalizedParticipants.find((participant) => participant.rol_participacion === "esposa");
+    if (!esposo || !esposa) {
+      return response.status(400).json({ error: "Debe ingresar los datos del esposo y de la esposa." });
+    }
+    if (esposo.feligres_id && esposo.feligres_id === esposa.feligres_id) {
+      return response.status(400).json({ error: "Los contrayentes deben ser dos feligreses diferentes." });
+    }
+  }
+
+  const linkedParishionerIds = [
+    ...new Set([
+      ...(feligresId ? [feligresId] : []),
+      ...normalizedParticipants.flatMap((participant) =>
+        participant.feligres_id ? [participant.feligres_id] : [],
+      ),
+    ]),
+  ];
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+
+    const place = await client.query("SELECT nombre FROM parroquias WHERE id = $1", [lugarEventoId]);
+    if (place.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return response.status(400).json({ error: "La parroquia seleccionada no existe." });
+    }
+    if (linkedParishionerIds.length > 0) {
+      const linkedPeople = await client.query(
+        "SELECT id FROM feligreses WHERE parroquia_id = $1 AND id = ANY($2::bigint[])",
+        [request.user.parishId, linkedParishionerIds],
+      );
+      if (linkedPeople.rowCount !== linkedParishionerIds.length) {
+        await client.query("ROLLBACK");
+        return response.status(400).json({ error: "Uno o más feligreses no pertenecen a esta parroquia." });
+      }
+    }
+
+    const record = await client.query(
+      `INSERT INTO registros_sacramentales (
+         parroquia_id, tipo_sacramento, feligres_id, fecha_evento, lugar_evento, oficiante,
+         numero_libro, pagina_folio, numero_partida, lugar_emision, fecha_emision,
+         observaciones, datos_adicionales, creado_por
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       RETURNING id::text AS id`,
+      [
+        request.user.parishId,
+        tipo_sacramento,
+        feligresId,
+        fecha_evento,
+        place.rows[0].nombre,
+        oficiante.trim(),
+        numero_libro?.trim() || null,
+        pagina_folio?.trim() || null,
+        numero_partida?.trim() || null,
+        lugar_emision?.trim() || null,
+        fecha_emision || null,
+        observaciones?.trim() || null,
+        JSON.stringify(datos_adicionales ?? {}),
+        request.user.id,
+      ],
+    );
+
+    for (const participant of normalizedParticipants) {
+      await client.query(
+        `INSERT INTO participantes_sacramentos (
+           registro_sacramental_id, feligres_id, rol_participacion, nombre_completo
+         )
+         VALUES ($1, $2, $3, $4)`,
+        [record.rows[0].id, participant.feligres_id, participant.rol_participacion, participant.nombre_completo],
+      );
+    }
+
+    await client.query("COMMIT");
+    return response.status(201).json({
+      mensaje: "Sacramento registrado correctamente.",
+      registro_id: record.rows[0].id,
+    });
+  } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir el registro sacramental:", rollbackError.message);
+      });
+    }
+    console.error("Error al registrar sacramento:", error.message);
+    return response.status(500).json({ error: "No se pudo registrar el sacramento." });
+  } finally {
+    client?.release();
+  }
+});
+
 function parseParishInput(body) {
   const { nombre, diocesis, direccion } = body ?? {};
   const values = {

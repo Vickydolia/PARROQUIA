@@ -86,12 +86,14 @@ function Dashboard({ onNavigate }: DashboardProps) {
   const [year, setYear] = useState(currentYear);
   const [events, setEvents] = useState<AppEvent[]>(() => getAppEvents());
   const [totalFeligreses, setTotalFeligreses] = useState<number | null>(null);
-  const [totalesSacramentos, setTotalesSacramentos] = useState({
-    bautismo: 0,
-    comunion: 0,
-    confirmacion: 0,
-    matrimonio: 0,
-  });
+  const [totalesSacramentos, setTotalesSacramentos] = useState<{
+    bautismo: number;
+    comunion: number;
+    confirmacion: number;
+    matrimonio: number;
+  } | null>(null);
+  const [errorFeligreses, setErrorFeligreses] = useState(false);
+  const [errorSacramentos, setErrorSacramentos] = useState(false);
 
   useEffect(
     () =>
@@ -120,6 +122,7 @@ function Dashboard({ onNavigate }: DashboardProps) {
         if (!cancelled) setTotalFeligreses(datos.feligreses.length);
       } catch (error) {
         console.error("Error al cargar total de feligreses:", error);
+        if (!cancelled) setErrorFeligreses(true);
       }
 
       try {
@@ -150,6 +153,7 @@ function Dashboard({ onNavigate }: DashboardProps) {
         }
       } catch (error) {
         console.error("Error al cargar totales de sacramentos:", error);
+        if (!cancelled) setErrorSacramentos(true);
       }
     };
 
@@ -203,9 +207,38 @@ function Dashboard({ onNavigate }: DashboardProps) {
         <p className="mt-1 text-[13px] text-slate-500">Resumen general de la gestión parroquial</p>
       </div>
 
+      {(errorFeligreses || errorSacramentos) && (
+        <p
+          role="alert"
+          className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+          No se pudieron cargar algunas métricas desde la base de datos. Los indicadores afectados
+          aparecen como “—”.
+        </p>
+      )}
+
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {cards.map((card) => {
           const Icon = card.icon;
+          const value =
+            card.label === "Feligreses registrados"
+              ? (totalFeligreses?.toLocaleString("es-HN") ?? "—")
+              : !totalesSacramentos
+                ? "—"
+                : card.label === "Registros sacramentales"
+                  ? (
+                      totalesSacramentos.bautismo +
+                      totalesSacramentos.comunion +
+                      totalesSacramentos.confirmacion +
+                      totalesSacramentos.matrimonio
+                    ).toLocaleString("es-HN")
+                  : card.label === "Bautismos"
+                    ? totalesSacramentos.bautismo.toLocaleString("es-HN")
+                    : card.label === "Primeras comuniones"
+                      ? totalesSacramentos.comunion.toLocaleString("es-HN")
+                      : card.label === "Confirmaciones"
+                        ? totalesSacramentos.confirmacion.toLocaleString("es-HN")
+                        : totalesSacramentos.matrimonio.toLocaleString("es-HN");
           return (
             <article
               key={card.label}
@@ -222,24 +255,7 @@ function Dashboard({ onNavigate }: DashboardProps) {
                   <Icon size={39} strokeWidth={1.45} />
                 </div>
                 <div>
-                  <strong className="block text-[29px] leading-none">
-                    {card.label === "Feligreses registrados"
-                      ? (totalFeligreses?.toLocaleString("es-HN") ?? "—")
-                      : card.label === "Registros sacramentales"
-                        ? (
-                            totalesSacramentos.bautismo +
-                            totalesSacramentos.comunion +
-                            totalesSacramentos.confirmacion +
-                            totalesSacramentos.matrimonio
-                          ).toLocaleString("es-HN")
-                        : card.label === "Bautismos"
-                          ? totalesSacramentos.bautismo.toLocaleString("es-HN")
-                          : card.label === "Primeras comuniones"
-                            ? totalesSacramentos.comunion.toLocaleString("es-HN")
-                            : card.label === "Confirmaciones"
-                              ? totalesSacramentos.confirmacion.toLocaleString("es-HN")
-                              : totalesSacramentos.matrimonio.toLocaleString("es-HN")}
-                  </strong>
+                  <strong className="block text-[29px] leading-none">{value}</strong>
                   <span className="mt-2 block text-[13px] font-semibold">{card.label}</span>
                 </div>
               </div>

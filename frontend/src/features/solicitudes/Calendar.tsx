@@ -43,6 +43,22 @@ type CalendarProps = {
 
 const dayNames = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function readApiResponse(response: Response): Promise<Record<string, unknown>> {
+  if (!response.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+    throw new Error(`La API respondió con contenido inesperado (HTTP ${response.status}).`);
+  }
+
+  const data: unknown = await response.json();
+  if (!isRecord(data)) {
+    throw new Error("La API devolvió una respuesta no válida.");
+  }
+  return data;
+}
+
 function toDateInputValue(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -297,13 +313,18 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
         const response = await apiFetch(`/intenciones?${query}`, {
           signal: controller.signal,
         });
-        const data = await response.json();
+        const data = await readApiResponse(response);
 
         if (!response.ok) {
-          throw new Error(data.error || "No se pudieron cargar las peticiones.");
+          throw new Error(
+            typeof data.error === "string" ? data.error : "No se pudieron cargar las peticiones.",
+          );
+        }
+        if (!Array.isArray(data.intenciones)) {
+          throw new Error("El servidor devolvió una lista de peticiones no válida.");
         }
 
-        setIntentions(data.intenciones ?? []);
+        setIntentions(data.intenciones as Intention[]);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
         setLoadError(
@@ -333,10 +354,12 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
         }),
       },
     );
-    const data = await response.json();
+    const data = await readApiResponse(response);
 
     if (!response.ok) {
-      throw new Error(data.error || "No se pudo guardar la petición.");
+      throw new Error(
+        typeof data.error === "string" ? data.error : "No se pudo guardar la petición.",
+      );
     }
 
     recordEvent(
@@ -358,10 +381,12 @@ export default function Calendar({ onSaved, onDelete }: CalendarProps) {
       const response = await apiFetch(`/intenciones/${intention.serie_intencion_id}`, {
         method: "DELETE",
       });
-      const data = await response.json();
+      const data = await readApiResponse(response);
 
       if (!response.ok) {
-        throw new Error(data.error || "No se pudo eliminar la petición.");
+        throw new Error(
+          typeof data.error === "string" ? data.error : "No se pudo eliminar la petición.",
+        );
       }
 
       recordEvent("activity", "Solicitudes", "Solicitud eliminada");

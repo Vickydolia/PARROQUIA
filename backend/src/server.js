@@ -504,6 +504,199 @@ function requireOperator(request, response, next) {
   return next();
 }
 
+app.get("/intenciones", async (request, response) => {
+  const { desde, hasta } = request.query;
+
+  if (!isValidDate(desde) || !isValidDate(hasta) || desde > hasta) {
+    return response.status(400).json({ error: "Debe indicar un rango de fechas válido." });
+  }
+
+  const rangeLength =
+    (Date.parse(`${hasta}T00:00:00.000Z`) - Date.parse(`${desde}T00:00:00.000Z`)) /
+    86_400_000;
+  if (rangeLength > 62) {
+    return response.status(400).json({ error: "El rango de consulta no puede superar 63 días." });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT
+        si.id AS serie_intencion_id,
+        im.id AS intencion_id,
+        si.tipo_intencion,
+        si.motivo,
+        si.ofrecida_por,
+        TO_CHAR(si.fecha_inicio, 'YYYY-MM-DD') AS fecha_inicio,
+        si.cantidad_repeticiones,
+        ROW_NUMBER() OVER (
+          PARTITION BY si.id
+          ORDER BY im.fecha_programada
+        )::INTEGER AS numero_en_serie,
+        TO_CHAR(im.fecha_programada, 'YYYY-MM-DD') AS fecha_programada,
+        TO_CHAR(im.hora_misa, 'HH24:MI') AS hora_misa
+      FROM series_intenciones si
+      JOIN intenciones_misa im ON im.serie_intencion_id = si.id
+      WHERE si.parroquia_id = $3
+        AND si.estado = 'activa'
+        AND im.estado != 'cancelada'
+        AND im.fecha_programada BETWEEN $1::DATE AND $2::DATE
+      ORDER BY im.fecha_programada, si.id`,
+      [desde, hasta, request.user.parishId],
+    );
+
+    return response.status(200).json({ intenciones: result.rows });
+  } catch (error) {
+    console.error("Error al consultar intenciones:", error.message);
+    return response.status(500).json({ error: "No se pudieron consultar las peticiones." });
+  }
+});
+
+app.post("/intenciones", requireOperator, async (request, response) => {
+  const parsed = parseIntentionInput(request.body);
+  if (parsed.error) {
+    return response.status(400).json({ error: parsed.error });
+  }
+
+  const input = parsed.value;
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const series = await client.query(
+      `INSERT INTO series_intenciones (
+        parroquia_id,
+        tipo_intencion,
+        motivo,
+        ofrecida_por,
+        fecha_inicio,
+        cantidad_repeticiones,
+        creado_por
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      RETURNING id`,
+      [
+        request.user.parishId,
+        input.tipo_intencion,
+        input.motivo,
+        input.ofrecida_por,
+        input.fecha_inicio,
+        input.cantidad_repeticiones,
+        request.user.id,
+      ],
+    );
+
+    await insertIntentionDates(client, series.rows[0].id, input);
+    await client.query("COMMIT");
+    return response.status(201).json({
+      mensaje: "Petición guardada correctamente.",
+      serie_intencion_id: series.rows[0].id,
+    });
+  } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir la creación de la petición:", rollbackError.message);
+      });
+    }
+    console.error("Error al guardar petición:", error.message);
+    return response.status(500).json({ error: "No se pudo guardar la petición." });
+  } finally {
+    client?.release();
+  }
+});
+
+app.put("/intenciones/:id", requireOperator, async (request, response) => {
+  const seriesId = Number(request.params.id);
+  const parsed = parseIntentionInput(request.body);
+  if (!Number.isSafeInteger(seriesId) || seriesId < 1) {
+    return response.status(400).json({ error: "El ID de la petición no es válido." });
+  }
+  if (parsed.error) {
+    return response.status(400).json({ error: parsed.error });
+  }
+
+  const input = parsed.value;
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const series = await client.query(
+      `UPDATE series_intenciones
+       SET tipo_intencion = $3,
+           motivo = $4,
+           ofrecida_por = $5,
+           fecha_inicio = $6,
+           cantidad_repeticiones = $7,
+           actualizado_en = NOW()
+       WHERE id = $1 AND parroquia_id = $2 AND estado = 'activa'
+       RETURNING id`,
+      [
+        seriesId,
+        request.user.parishId,
+        input.tipo_intencion,
+        input.motivo,
+        input.ofrecida_por,
+        input.fecha_inicio,
+        input.cantidad_repeticiones,
+      ],
+    );
+
+    if (series.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return response.status(404).json({ error: "No se encontró la petición." });
+    }
+
+    const existingDates = await client.query(
+      `SELECT estado
+       FROM intenciones_misa
+       WHERE serie_intencion_id = $1
+       ORDER BY fecha_programada`,
+      [seriesId],
+    );
+    await client.query("DELETE FROM intenciones_misa WHERE serie_intencion_id = $1", [seriesId]);
+    await insertIntentionDates(
+      client,
+      seriesId,
+      input,
+      existingDates.rows.map((row) => row.estado),
+    );
+    await client.query("COMMIT");
+    return response.status(200).json({ mensaje: "Petición actualizada correctamente." });
+  } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir la actualización de la petición:", rollbackError.message);
+      });
+    }
+    console.error("Error al actualizar petición:", error.message);
+    return response.status(500).json({ error: "No se pudo actualizar la petición." });
+  } finally {
+    client?.release();
+  }
+});
+
+app.delete("/intenciones/:id", requireOperator, async (request, response) => {
+  const seriesId = Number(request.params.id);
+  if (!Number.isSafeInteger(seriesId) || seriesId < 1) {
+    return response.status(400).json({ error: "El ID de la petición no es válido." });
+  }
+
+  try {
+    const result = await pool.query(
+      `DELETE FROM series_intenciones
+       WHERE id = $1 AND parroquia_id = $2
+       RETURNING id`,
+      [seriesId, request.user.parishId],
+    );
+    if (result.rowCount === 0) {
+      return response.status(404).json({ error: "No se encontró la petición." });
+    }
+    return response.status(200).json({ mensaje: "Petición eliminada correctamente." });
+  } catch (error) {
+    console.error("Error al eliminar petición:", error.message);
+    return response.status(500).json({ error: "No se pudo eliminar la petición." });
+  }
+});
+
 app.post("/auth/change-password", async (request, response) => {
   const { currentPassword, newPassword } = request.body ?? {};
   if (
@@ -842,6 +1035,10 @@ app.post("/usuarios", requireAdministrator, async (request, response) => {
   } finally {
     client?.release();
   }
+});
+
+app.use((_request, response) => {
+  return response.status(404).json({ error: "Ruta no encontrada." });
 });
 
 async function startServer() {

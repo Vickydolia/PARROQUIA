@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
+  Award,
   BookOpen,
   CalendarDays,
   CalendarRange,
@@ -15,12 +16,12 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import type { AuthUser } from "../../lib/api";
+import type { AuthUser } from "../../lib/auth";
 
 type AppShellProps = {
   children: ReactNode;
   activeView: string;
-  user: AuthUser;
+  user?: AuthUser | null;
   onNavigate: (view: string) => void;
   onChangePassword: () => void;
   onLogout: () => void;
@@ -30,6 +31,7 @@ const navigation = [
   { id: "dashboard", label: "Inicio", icon: Home },
   { id: "feligreses-list", label: "Feligreses", icon: Users },
   { id: "solicitudes", label: "Solicitudes", icon: CalendarDays },
+  { id: "certificados", label: "Certificados", icon: Award },
   { id: "agenda", label: "Agenda", icon: CalendarRange },
   { id: "reportes", label: "Registro por mes", icon: FileBarChart },
   { id: "logs", label: "Eventos", icon: History },
@@ -61,6 +63,14 @@ export default function AppShell({
     onNavigate(view);
   };
 
+  const isNavActive = (id: string) => {
+    if (id === "feligreses-list") return activeView.startsWith("feligreses");
+    return activeView === id;
+  };
+
+  const displayName = user?.nombre_visible || user?.nombre_usuario || "Administrador";
+  const roleLabel = user?.rol;
+
   return (
     <div className="min-h-screen bg-[#f3f6fb] text-[#002B5C]">
       <button
@@ -91,17 +101,19 @@ export default function AppShell({
         >
           <X size={22} />
         </button>
+
         <img
           src={`${import.meta.env.BASE_URL}assets/parish-logo.png`}
           alt="Parroquia San Juan Bautista"
           className="mx-auto mt-7 h-36 w-auto object-contain"
         />
+
         <nav className="mt-5 space-y-1.5" aria-label="Navegación principal">
           {navigation.slice(0, 2).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               onClick={() => navigate(id)}
-              className={`sidebar-link ${activeView === id || activeView.startsWith(id.split("-")[0]) ? "sidebar-link-active" : ""}`}
+              className={`sidebar-link ${isNavActive(id) ? "sidebar-link-active" : ""}`}
             >
               <Icon size={18} />
               <span>{label}</span>
@@ -110,12 +122,15 @@ export default function AppShell({
 
           <button
             onClick={() => setSacramentsOpen((open) => !open)}
-            className={`sidebar-link ${activeView.startsWith("sacramento") ? "sidebar-link-active" : ""}`}
+            className={`sidebar-link ${
+              activeView.startsWith("sacramento") ? "sidebar-link-active" : ""
+            }`}
           >
             <BookOpen size={18} />
             <span className="flex-1 text-left">Sacramentos</span>
             <ChevronDown size={15} className={sacramentsOpen ? "rotate-180" : ""} />
           </button>
+
           {sacramentsOpen && (
             <div className="ml-7 space-y-1 border-l border-white/20 pl-3">
               {sacraments.map(([id, label]) => (
@@ -134,19 +149,21 @@ export default function AppShell({
             </div>
           )}
 
-          {navigation.slice(2)
-            .filter(({ id }) => id !== "administracion" || user.role === "administrador")
+          {navigation
+            .slice(2)
+            .filter(({ id }) => id !== "administracion" || !roleLabel || roleLabel === "administrador")
             .map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 onClick={() => navigate(id)}
-                className={`sidebar-link ${activeView === id ? "sidebar-link-active" : ""}`}
+                className={`sidebar-link ${isNavActive(id) ? "sidebar-link-active" : ""}`}
               >
                 <Icon size={18} />
                 <span>{label}</span>
               </button>
             ))}
         </nav>
+
         <div className="mt-auto pt-8 text-center text-[10px] leading-relaxed text-white/50">
           Sistema de Gestión Parroquial
           <br />
@@ -160,6 +177,7 @@ export default function AppShell({
             <h1 className="ml-10 text-sm font-bold text-[#002B5C] sm:ml-0 sm:text-base">
               Parroquia San Juan Bautista
             </h1>
+
             <div className="relative">
               <button
                 onClick={() => setAccountOpen((open) => !open)}
@@ -168,12 +186,25 @@ export default function AppShell({
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#002B5C] text-white">
                   <Users size={15} />
                 </span>
-                <span className="hidden sm:inline">{user.displayName}</span>
+                <span className="hidden sm:inline">{displayName}</span>
                 <ChevronDown size={14} />
                 <span className="h-2 w-2 rounded-sm bg-green-600" />
               </button>
+
               {accountOpen && (
                 <div className="absolute right-0 mt-2 w-52 rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+                  {user && (
+                    <div className="mb-1 border-b border-slate-100 px-3 py-1.5">
+                      <p className="truncate text-xs font-bold text-[#002B5C]">
+                        {displayName}
+                      </p>
+                      {roleLabel && (
+                        <p className="text-[11px] capitalize text-slate-500">
+                          Rol: {roleLabel}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <button
                     onClick={() => {
                       setAccountOpen(false);
@@ -199,6 +230,7 @@ export default function AppShell({
             </div>
           </div>
         </header>
+
         <main className="mx-auto w-full max-w-[1380px] p-4 sm:p-6 lg:p-9">{children}</main>
       </div>
     </div>

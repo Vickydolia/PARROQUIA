@@ -1,0 +1,257 @@
+:root {
+  --royal-blue: #0d4b94;
+  --royal-blue-dark: #083469;
+  --gold: #d49b27;
+  --gold-bright: #e7b53c;
+  --sheet-bg: #f4f6f8;
+  --ink: #111827;
+}
+
+.cert-screen-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem 1rem 2.25rem;
+}
+
+.cert-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+/* Hoja tamaño Carta: 8.5in x 11in */
+.cert-sheet {
+  position: relative;
+  width: 8.5in;
+  min-height: 11in;
+  background: var(--sheet-bg);
+  padding: 0.42in;
+  box-shadow: 0 14px 36px rgb(12 39 73 / 18%);
+  overflow: hidden;
+  font-family: "Times New Roman", Georgia, serif;
+  color: var(--ink);
+}
+
+.cert-border-blue {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-height: 10.16in;
+  border: 14px solid var(--royal-blue);
+  background: #f5f7f9;
+  padding: 0.45in 0.55in;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Ornamentos dorados en las 4 esquinas */
+.corner-ornament {
+  position: absolute;
+  width: 78px;
+  height: 78px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.corner-ornament--tl {
+  top: -14px;
+  left: -14px;
+}
+
+.corner-ornament--tr {
+  top: -14px;
+  right: -14px;
+  transform: scaleX(-1);
+}
+
+.corner-ornament--bl {
+  bottom: -14px;
+  left: -14px;
+  transform: scaleY(-1);
+}
+
+.corner-ornament--br {
+  bottom: -14px;
+  right: -14px;
+  transform: scale(-1, -1);
+}
+
+/* Encabezado superior */
+.cert-top {
+  display: grid;
+  grid-template-columns: 135px 1fr 115px;
+  align-items: start;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.cert-obispado {
+  padding-top: 0.55rem;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+  text-align: left;
+}
+
+.cert-obispado span {
+  display: block;
+  font-weight: 400;
+  font-size: 0.58rem;
+}
+
+.cert-center-heading {
+  text-align: center;
+  padding-top: 0.25rem;
+}
+
+.cert-main-title {
+  margin: 0;
+  font-size: 1.48rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #0b0f17;
+  line-height: 1.15;
+}
+
+.cert-flourish-divider {
+  margin: 0.45rem auto 0;
+  width: 290px;
+  height: 14px;
+  display: block;
+}
+
+/* Espacio reservado para el escudo parroquial */
+.cert-emblem-slot {
+  width: 96px;
+  height: 112px;
+  margin-left: auto;
+  border: 1px dashed #8da4be;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 4px;
+  font-family: "Segoe UI", Arial, sans-serif;
+  font-size: 0.62rem;
+  color: #475569;
+  position: relative;
+  overflow: hidden;
+}
+
+.cert-emblem-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Cuerpo del certificado */
+.cert-body-text {
+  font-size: 0.92rem;
+  line-height: 1.72;
+  color: var(--ink);
+  text-align: left;
+  word-spacing: 0.02em;
+}
+
+.cert-body-text p {
+  margin: 0 0 0.75rem;
+}
+
+.line-fill {
+  display: inline-block;
+  border-bottom: 1px solid #2b3544;
+  min-width: 120px;
+  padding: 0 4px;
+  line-height: 1.05;
+  font-weight: 600;
+  color: #091e3a;
+}
+
+.line-fill--sm {
+  min-width: 68px;
+}
+
+.line-fill--md {
+  min-width: 165px;
+}
+
+.line-fill--lg {
+  min-width: 250px;
+}
+
+.line-fill--xl {
+  min-width: 340px;
+}
+
+.cert-sign-block {
+  margin-top: 0.45rem;
+  font-size: 0.92rem;
+  line-height: 1.65;
+}
+
+.cert-notas-row {
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.cert-sello-label {
+  margin-top: 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+@page {
+  size: letter;
+  margin: 0.25in;
+}
+
+@media print {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .cert-screen-wrap {
+    padding: 0 !important;
+    margin: 0 !important;
+    display: block !important;
+  }
+
+  .cert-sheet {
+    width: 100% !important;
+    min-height: 10.4in !important;
+    padding: 0.15in !important;
+    box-shadow: none !important;
+  }
+
+  .cert-border-blue {
+    min-height: 10.1in !important;
+  }
+
+  .cert-emblem-slot {
+    border: none;
+    background: transparent;
+  }
+}

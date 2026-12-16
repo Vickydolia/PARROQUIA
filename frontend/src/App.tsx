@@ -183,6 +183,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(initialSession?.user ?? null);
   const [editingSacrament, setEditingSacrament] = useState<EditingSacrament | null>(null);
   const [profilePersonId, setProfilePersonId] = useState<string | null>(null);
+  const [sacramentReturnView, setSacramentReturnView] = useState<View>("dashboard");
   const [view, setView] = useState<View>(
     initialSession?.user.role === "secretaria"
       ? "certificados"
@@ -345,13 +346,27 @@ export default function App() {
     const normalized: Record<string, View> = {
       feligreses: "feligreses-list",
       certificados: "certificados",
+      "registros-sacramentales": "reportes",
       bautismo: "sacramento-bautismo",
       "primera-comunion": "sacramento-comunion",
       confirmacion: "sacramento-confirmacion",
       matrimonio: "sacramento-matrimonio",
     };
     const nextView = normalized[requested] ?? (requested as View);
+
+    if (
+      [
+        "sacramento-bautismo",
+        "sacramento-comunion",
+        "sacramento-confirmacion",
+        "sacramento-matrimonio",
+      ].includes(nextView)
+    ) {
+      setSacramentReturnView(view);
+    }
+
     setView(nextView);
+    
     const viewLabels: Record<string, string> = {
       dashboard: "Inicio",
       "feligreses-list": "Feligreses",
@@ -456,7 +471,7 @@ export default function App() {
               | "confirmacion"
               | "matrimonio"
           }
-          onCancel={() => setView("dashboard")}
+          onCancel={() => setView(sacramentReturnView)}
           onSaved={saveRecord}
         />
       );

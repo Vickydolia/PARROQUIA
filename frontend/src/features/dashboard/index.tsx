@@ -42,7 +42,7 @@ const cards = [
     label: "Registros sacramentales",
     value: "846",
     icon: BookOpen,
-    view: "bautismo",
+    view: "registros-sacramentales",
     tone: "gold",
   },
   {
@@ -268,7 +268,12 @@ function Dashboard({ onNavigate }: DashboardProps) {
                     : "border-white/30 text-white"
                 }`}
               >
-                Ver detalles <span aria-hidden="true">→</span>
+                {card.label === "Feligreses registrados"
+                  ? "Ver listado"
+                  : card.label === "Registros sacramentales"
+                    ? "Ver registros"
+                    : "Registrar"}
+                <span aria-hidden="true">→</span>
               </button>
             </article>
           );

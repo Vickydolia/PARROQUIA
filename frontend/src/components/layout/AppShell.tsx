@@ -5,6 +5,7 @@ import {
   CalendarDays,
   CalendarRange,
   ChevronDown,
+  Church,
   FileBarChart,
   History,
   Home,
@@ -30,6 +31,7 @@ type AppShellProps = {
 const navigation = [
   { id: "dashboard", label: "Inicio", icon: Home },
   { id: "feligreses-list", label: "Feligreses", icon: Users },
+  { id: "parroquias", label: "Parroquias", icon: Church },
   { id: "solicitudes", label: "Solicitudes", icon: CalendarDays },
   { id: "certificados", label: "Certificados", icon: Award },
   { id: "agenda", label: "Agenda", icon: CalendarRange },

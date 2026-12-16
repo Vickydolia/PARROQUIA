@@ -48,6 +48,9 @@ Render proporciona `NODE_ENV=production` para el servicio. No es necesario confi
 - `POST /usuarios`: crea una cuenta; solo administradores.
 - `PATCH /usuarios/:id`: actualiza los datos, el rol, el estado activo o restablece la contraseña; solo administradores.
 - `GET /parroquias`: lista las parroquias para los formularios.
+- `POST /parroquias`: crea una parroquia; solo administradores.
+- `PATCH /parroquias/:id`: actualiza nombre, diócesis y lugar; solo administradores.
+- `DELETE /parroquias/:id`: elimina una parroquia solo si no tiene registros vinculados; solo administradores.
 - `GET /feligreses/buscar?q=...`: busca feligreses por nombre o número de identidad.
 - `GET /intenciones?desde=AAAA-MM-DD&hasta=AAAA-MM-DD`: consulta las peticiones del calendario en un rango de hasta 63 días.
 - `POST /intenciones`: crea una petición; las novenas generan nueve misas en días consecutivos.

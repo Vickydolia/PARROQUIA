@@ -9,6 +9,7 @@ import ChangePassword from "./features/cuenta/ChangePassword";
 import Dashboard from "./features/dashboard";
 import Feligreses from "./features/feligreses";
 import Logs from "./features/logs";
+import Parishes from "./features/parroquias";
 import Reports from "./features/reportes";
 import SacramentForm from "./features/sacramentos/SacramentForm";
 import Calendar from "./features/solicitudes";
@@ -31,6 +32,7 @@ type View =
   | "feligreses-profile"
   | "feligreses-edit"
   | "feligreses-new"
+  | "parroquias"
   | "sacramento-bautismo"
   | "sacramento-comunion"
   | "sacramento-confirmacion"
@@ -342,6 +344,7 @@ export default function App() {
       reportes: "Registro por mes",
       logs: "Eventos",
       administracion: "Administración de usuarios",
+      parroquias: "Parroquias",
     };
     recordEvent("activity", "Navegación", `Acceso al módulo: ${viewLabels[nextView] ?? nextView}`);
   };
@@ -415,6 +418,9 @@ export default function App() {
     }
     if (view === "reportes") return <Reports />;
     if (view === "logs") return <Logs />;
+    if (view === "parroquias") {
+      return <Parishes canManage={currentUser?.role === "administrador"} />;
+    }
     if (view === "administracion") return <Administration />;
     if (view === "cambiar-contrasena") {
       return <ChangePassword onCancel={() => setView("dashboard")} />;

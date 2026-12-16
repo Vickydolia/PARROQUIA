@@ -504,6 +504,114 @@ function requireOperator(request, response, next) {
   return next();
 }
 
+function parseParishInput(body) {
+  const { nombre, diocesis, direccion } = body ?? {};
+  const values = {
+    nombre: typeof nombre === "string" ? nombre.trim() : "",
+    diocesis: typeof diocesis === "string" ? diocesis.trim() : "",
+    direccion: typeof direccion === "string" ? direccion.trim() : "",
+  };
+
+  if (!values.nombre || values.nombre.length > 180) {
+    return { error: "El nombre es obligatorio y no puede superar 180 caracteres." };
+  }
+  if (!values.diocesis || values.diocesis.length > 180) {
+    return { error: "La diócesis es obligatoria y no puede superar 180 caracteres." };
+  }
+  if (!values.direccion || values.direccion.length > 1000) {
+    return { error: "El lugar es obligatorio y no puede superar 1000 caracteres." };
+  }
+
+  return { value: values };
+}
+
+app.get("/parroquias", async (_request, response) => {
+  try {
+    const result = await pool.query(
+      `SELECT id::text AS id, nombre, diocesis, direccion
+       FROM parroquias
+       ORDER BY nombre, id`,
+    );
+    return response.status(200).json({ parroquias: result.rows });
+  } catch (error) {
+    console.error("Error al consultar parroquias:", error.message);
+    return response.status(500).json({ error: "No se pudieron consultar las parroquias." });
+  }
+});
+
+app.post("/parroquias", requireAdministrator, async (request, response) => {
+  const parsed = parseParishInput(request.body);
+  if (parsed.error) {
+    return response.status(400).json({ error: parsed.error });
+  }
+
+  try {
+    const result = await pool.query(
+      `INSERT INTO parroquias (nombre, diocesis, direccion)
+       VALUES ($1, $2, $3)
+       RETURNING id::text AS id, nombre, diocesis, direccion`,
+      [parsed.value.nombre, parsed.value.diocesis, parsed.value.direccion],
+    );
+    return response.status(201).json({ parroquia: result.rows[0] });
+  } catch (error) {
+    console.error("Error al crear parroquia:", error.message);
+    return response.status(500).json({ error: "No se pudo crear la parroquia." });
+  }
+});
+
+app.patch("/parroquias/:id", requireAdministrator, async (request, response) => {
+  const parishId = Number(request.params.id);
+  const parsed = parseParishInput(request.body);
+  if (!Number.isSafeInteger(parishId) || parishId < 1) {
+    return response.status(400).json({ error: "El ID de la parroquia no es válido." });
+  }
+  if (parsed.error) {
+    return response.status(400).json({ error: parsed.error });
+  }
+
+  try {
+    const result = await pool.query(
+      `UPDATE parroquias
+       SET nombre = $2, diocesis = $3, direccion = $4
+       WHERE id = $1
+       RETURNING id::text AS id, nombre, diocesis, direccion`,
+      [parishId, parsed.value.nombre, parsed.value.diocesis, parsed.value.direccion],
+    );
+    if (result.rowCount === 0) {
+      return response.status(404).json({ error: "No se encontró la parroquia." });
+    }
+    return response.status(200).json({ parroquia: result.rows[0] });
+  } catch (error) {
+    console.error("Error al actualizar parroquia:", error.message);
+    return response.status(500).json({ error: "No se pudo actualizar la parroquia." });
+  }
+});
+
+app.delete("/parroquias/:id", requireAdministrator, async (request, response) => {
+  const parishId = Number(request.params.id);
+  if (!Number.isSafeInteger(parishId) || parishId < 1) {
+    return response.status(400).json({ error: "El ID de la parroquia no es válido." });
+  }
+
+  try {
+    const result = await pool.query("DELETE FROM parroquias WHERE id = $1 RETURNING id", [
+      parishId,
+    ]);
+    if (result.rowCount === 0) {
+      return response.status(404).json({ error: "No se encontró la parroquia." });
+    }
+    return response.status(200).json({ mensaje: "Parroquia eliminada correctamente." });
+  } catch (error) {
+    if (error.code === "23503") {
+      return response.status(409).json({
+        error: "No se puede eliminar: hay usuarios o registros vinculados a esta parroquia.",
+      });
+    }
+    console.error("Error al eliminar parroquia:", error.message);
+    return response.status(500).json({ error: "No se pudo eliminar la parroquia." });
+  }
+});
+
 app.get("/intenciones", async (request, response) => {
   const { desde, hasta } = request.query;
 

@@ -838,4 +838,17 @@ app.post("/usuarios", requireAdministrator, async (request, response) => {
   } finally {
     client?.release();
   }
-}); 
+});
+
+async function startServer() {
+  await ensureInitialAdministrator();
+  app.listen(port, "0.0.0.0", () => {
+    console.log(`API parroquial escuchando en el puerto ${port}.`);
+  });
+}
+
+startServer().catch(async (error) => {
+  console.error("No se pudo iniciar la API:", error);
+  await pool.end();
+  process.exitCode = 1;
+});

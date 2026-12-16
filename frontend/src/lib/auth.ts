@@ -1,31 +1,45 @@
-import { API_URL } from "./api";
+import { API_URL, type AuthUser } from "./api";
 
-export type UserRole = "administrador" | "operador" | "consulta";
-
-export type AuthUser = {
-  id: number;
-  parroquia_id: number;
-  parroquia_nombre?: string;
-  nombre_usuario: string;
-  nombre_visible: string;
-  correo?: string | null;
-  rol: UserRole;
-};
+export type { AuthUser } from "./api";
 
 export type AuthSession = {
   token: string;
-  usuario: AuthUser;
+  user: AuthUser;
 };
 
 const STORAGE_KEY = "parroquia_auth_session";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isAuthUser(value: unknown): value is AuthUser {
+  if (!isRecord(value)) return false;
+  const user = value;
+
+  return (
+    typeof user.id === "string" &&
+    typeof user.parishId === "string" &&
+    typeof user.username === "string" &&
+    typeof user.displayName === "string" &&
+    (typeof user.email === "string" || user.email === null) &&
+    (user.role === "administrador" || user.role === "operador" || user.role === "consulta")
+  );
+}
 
 export function getStoredSession(): AuthSession | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as AuthSession;
-    if (!parsed?.token || !parsed?.usuario?.id) return null;
-    return parsed;
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      !isRecord(parsed) ||
+      typeof parsed.token !== "string" ||
+      !isAuthUser(parsed.user)
+    ) {
+      return null;
+    }
+    return { token: parsed.token, user: parsed.user };
   } catch {
     return null;
   }
@@ -40,26 +54,38 @@ export function clearSession(): void {
 }
 
 export async function loginRequest(
-  nombre_usuario: string,
-  contrasena: string
+  username: string,
+  password: string,
 ): Promise<AuthSession> {
   const response = await fetch(`${API_URL}/auth/login`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ nombre_usuario, contrasena }),
+    body: JSON.stringify({ username, password }),
   });
 
-  const data = await response.json().catch(() => ({}));
+  const data: unknown = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.error || "Usuario o contraseña incorrectos.");
+    const error =
+      isRecord(data) && typeof data.error === "string"
+        ? data.error
+        : "Usuario o contraseña incorrectos.";
+    throw new Error(error);
+  }
+
+  if (
+    !isRecord(data) ||
+    typeof data.token !== "string" ||
+    !isAuthUser(data.user)
+  ) {
+    throw new Error("La respuesta del servidor no contiene una sesión válida.");
   }
 
   const session: AuthSession = {
     token: data.token,
-    usuario: data.usuario,
+    user: data.user,
   };
 
   saveSession(session);
@@ -67,17 +93,19 @@ export async function loginRequest(
 }
 
 export async function fetchCurrentUser(token: string): Promise<AuthUser | null> {
-  try {
-    const response = await fetch(`${API_URL}/auth/me`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
+  const response = await fetch(`${API_URL}/auth/me`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
 
-    if (!response.ok) return null;
-    const data = await response.json();
-    return (data.usuario as AuthUser) ?? null;
-  } catch {
-    return null;
+  if (response.status === 401) return null;
+  if (!response.ok) {
+    throw new Error(`No se pudo validar la sesión (HTTP ${response.status}).`);
   }
+  const data: unknown = await response.json();
+  if (!isRecord(data) || !isAuthUser(data.user)) {
+    throw new Error("La respuesta del servidor no contiene un usuario válido.");
+  }
+  return data.user;
 }

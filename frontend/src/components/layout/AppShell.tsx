@@ -68,8 +68,8 @@ export default function AppShell({
     return activeView === id;
   };
 
-  const displayName = user?.nombre_visible || user?.nombre_usuario || "Administrador";
-  const roleLabel = user?.rol;
+  const displayName = user?.displayName || user?.username || "Administrador";
+  const roleLabel = user?.role;
 
   return (
     <div className="min-h-screen bg-[#f3f6fb] text-[#002B5C]">

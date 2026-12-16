@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Eye, EyeOff, X } from "lucide-react";
 import AppShell from "./components/layout/AppShell";
 import ModalSystem, { type ModalKind } from "./components/modals/ModalSystem";
@@ -171,7 +171,7 @@ function Login({
 export default function App() {
   const initialSession = getStoredSession();
   const [authToken, setAuthToken] = useState<string | null>(initialSession?.token ?? null);
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(initialSession?.usuario ?? null);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(initialSession?.user ?? null);
   const [view, setView] = useState<View>(initialSession ? "dashboard" : "login");
   const [modal, setModal] = useState<ModalKind>(null);
   const [demoOpen, setDemoOpen] = useState(false);
@@ -180,6 +180,10 @@ export default function App() {
   const pendingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const authenticated = view !== "login" && Boolean(authToken);
+
+  useLayoutEffect(() => {
+    setApiToken(authToken);
+  }, [authToken]);
 
   const resetInactivity = useCallback(() => {
     if (!authenticated) return;
@@ -193,18 +197,25 @@ export default function App() {
   useEffect(() => {
     if (!authToken) return;
     let active = true;
-    fetchCurrentUser(authToken).then((freshUser) => {
-      if (!active) return;
-      if (!freshUser) {
-        clearSession();
-        setAuthToken(null);
-        setCurrentUser(null);
-        setView("login");
-        return;
-      }
-      setCurrentUser(freshUser);
-      saveSession({ token: authToken, usuario: freshUser });
-    });
+    fetchCurrentUser(authToken)
+      .then((freshUser) => {
+        if (!active) return;
+        if (!freshUser) {
+          clearSession();
+          setApiToken(null);
+          setAuthToken(null);
+          setCurrentUser(null);
+          setView("login");
+          return;
+        }
+        setCurrentUser(freshUser);
+        saveSession({ token: authToken, user: freshUser });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        console.error("No se pudo validar la sesión guardada:", error);
+        setModal("loadError");
+      });
     return () => {
       active = false;
     };
@@ -291,7 +302,7 @@ export default function App() {
       setModal("permissions");
       return;
     }
-    if (requested === "administracion" && currentUser?.rol !== "administrador") {
+    if (requested === "administracion" && currentUser?.role !== "administrador") {
       setModal("permissions");
       return;
     }
@@ -346,8 +357,9 @@ export default function App() {
 
   const handleLoginSuccess = (session: AuthSession) => {
     saveSession(session);
+    setApiToken(session.token);
     setAuthToken(session.token);
-    setCurrentUser(session.usuario);
+    setCurrentUser(session.user);
     setModal(null);
     setView("dashboard");
   };

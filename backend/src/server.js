@@ -486,6 +486,10 @@ app.use(async (request, response, next) => {
   }
 });
 
+app.get("/auth/me", (request, response) => {
+  return response.status(200).json({ user: request.user });
+});
+
 function requireAdministrator(request, response, next) {
   if (request.user.role !== "administrador") {
     return response.status(403).json({ error: "Se requieren permisos de administrador." });

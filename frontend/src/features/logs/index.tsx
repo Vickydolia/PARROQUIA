@@ -56,7 +56,7 @@ export default function Events() {
       .filter(
         (event) =>
           !normalizedQuery ||
-          [event.module, event.action, event.field ?? ""]
+          [event.module, event.action, event.field ?? "", event.actor ?? ""]
             .join(" ")
             .toLocaleLowerCase("es")
             .includes(normalizedQuery),
@@ -124,7 +124,7 @@ export default function Events() {
             </select>
           </label>
           <label className="text-xs font-bold text-slate-600">
-            Buscar por módulo, acción o campo
+            Buscar por módulo, acción, usuario o campo
             <span className="relative mt-1.5 block">
               <Search
                 size={16}
@@ -189,13 +189,14 @@ export default function Events() {
             <span className="text-xs text-slate-500">{filteredEvents.length} eventos</span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="bg-[#f7faff] text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-5 py-3">Fecha y hora</th>
                   <th className="px-5 py-3">Tipo</th>
                   <th className="px-5 py-3">Módulo</th>
                   <th className="px-5 py-3">Acción</th>
+                  <th className="px-5 py-3">Realizado por</th>
                   <th className="px-5 py-3">Campo</th>
                 </tr>
               </thead>
@@ -220,6 +221,7 @@ export default function Events() {
                     </td>
                     <td className="px-5 py-3 font-semibold">{event.module}</td>
                     <td className="px-5 py-3 text-slate-600">{event.action}</td>
+                    <td className="px-5 py-3 text-slate-600">{event.actor || "Sin identificar"}</td>
                     <td className="px-5 py-3 text-slate-600">{event.field || "—"}</td>
                   </tr>
                 ))}

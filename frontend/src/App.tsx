@@ -37,6 +37,7 @@ type View =
   | "sacramento-comunion"
   | "sacramento-confirmacion"
   | "sacramento-matrimonio"
+  | "sacramento-edit"
   | "solicitudes"
   | "certificados"
   | "reportes"
@@ -61,6 +62,12 @@ const demoStates: { kind: Exclude<ModalKind, null>; label: string }[] = [
   { kind: "loginError", label: "Error de inicio" },
   { kind: "recordError", label: "Error de registro" },
 ];
+
+type EditingSacrament = {
+  id: string;
+  kind: "bautismo" | "comunion" | "confirmacion" | "matrimonio";
+  personId: string;
+};
 
 function Login({
   onSuccess,
@@ -174,7 +181,15 @@ export default function App() {
   const initialSession = getStoredSession();
   const [authToken, setAuthToken] = useState<string | null>(initialSession?.token ?? null);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(initialSession?.user ?? null);
-  const [view, setView] = useState<View>(initialSession ? "dashboard" : "login");
+  const [editingSacrament, setEditingSacrament] = useState<EditingSacrament | null>(null);
+  const [profilePersonId, setProfilePersonId] = useState<string | null>(null);
+  const [view, setView] = useState<View>(
+    initialSession?.user.role === "secretaria"
+      ? "certificados"
+      : initialSession
+        ? "dashboard"
+        : "login",
+  );
   const [modal, setModal] = useState<ModalKind>(null);
   const [demoOpen, setDemoOpen] = useState(false);
   const [countdown, setCountdown] = useState(39);
@@ -304,7 +319,18 @@ export default function App() {
       setModal("permissions");
       return;
     }
-    if (requested === "administracion" && currentUser?.role !== "administrador") {
+    if (
+      currentUser?.role === "secretaria" &&
+      requested !== "certificados" &&
+      requested !== "cambiar-contrasena"
+    ) {
+      setModal("permissions");
+      return;
+    }
+    if (
+      (requested === "administracion" && currentUser?.role !== "parroco") ||
+      (requested === "parroquias" && currentUser?.role === "administrador")
+    ) {
       setModal("permissions");
       return;
     }
@@ -364,7 +390,7 @@ export default function App() {
     setAuthToken(session.token);
     setCurrentUser(session.user);
     setModal(null);
-    setView("dashboard");
+    setView(session.user.role === "secretaria" ? "certificados" : "dashboard");
   };
 
   const logout = () => {
@@ -392,6 +418,31 @@ export default function App() {
           onSaved={saveRecord}
           onDelete={() => setModal("delete")}
           onOpenCertificate={(kind) => setView(`certificado-${kind}` as View)}
+          onEditSacrament={(id, kind, personId) => {
+            setProfilePersonId(personId);
+            setEditingSacrament({ id, kind, personId });
+            setView("sacramento-edit");
+          }}
+          onSelectPersonId={setProfilePersonId}
+          initialPersonId={profilePersonId}
+        />
+      );
+    }
+    if (view === "sacramento-edit" && editingSacrament) {
+      return (
+        <SacramentForm
+          key={editingSacrament.id}
+          kind={editingSacrament.kind}
+          recordId={editingSacrament.id}
+          onCancel={() => {
+            setView("feligreses-profile");
+            setEditingSacrament(null);
+          }}
+          onSaved={() => {
+            setView("feligreses-profile");
+            setEditingSacrament(null);
+            saveRecord();
+          }}
         />
       );
     }
@@ -414,12 +465,17 @@ export default function App() {
       return <Calendar onSaved={saveRecord} onDelete={() => undefined} />;
     }
     if (view === "certificados") {
-      return <CertificadosSection onBack={() => setView("dashboard")} />;
+      return (
+        <CertificadosSection
+          onBack={() => setView("dashboard")}
+          showBack={currentUser?.role !== "secretaria"}
+        />
+      );
     }
     if (view === "reportes") return <Reports />;
     if (view === "logs") return <Logs />;
     if (view === "parroquias") {
-      return <Parishes canManage={currentUser?.role === "administrador"} />;
+      return <Parishes canManage={currentUser?.role === "parroco"} />;
     }
     if (view === "administracion") return <Administration />;
     if (view === "cambiar-contrasena") {

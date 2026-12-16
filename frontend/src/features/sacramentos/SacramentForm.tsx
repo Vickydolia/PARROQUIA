@@ -17,6 +17,7 @@ type SacramentFormProps = {
   kind: SacramentKind;
   onCancel: () => void;
   onSaved: () => void;
+  recordId?: string;
 };
 
 type Parish = {
@@ -46,7 +47,60 @@ type Parishioner = {
   address: string;
 };
 
+type SacramentRecord = {
+  id: string;
+  tipo_sacramento: SacramentKind;
+  feligres_id: string | null;
+  lugar_evento_id: string | null;
+  fecha_evento: string;
+  oficiante: string;
+  numero_libro: string | null;
+  pagina_folio: string | null;
+  numero_partida: string | null;
+  lugar_emision: string | null;
+  fecha_emision: string | null;
+  observaciones: string | null;
+  datos_adicionales: Record<string, string>;
+  participantes: {
+    feligres_id: string | null;
+    rol_participacion: string;
+    nombre_completo: string;
+  }[];
+};
 
+const sacramentFields: Record<
+  SacramentKind,
+  { fecha: string; lugar: string; oficiante: string; lugarEmision: string; fechaEmision: string }
+> = {
+  bautismo: {
+    fecha: "fecha_del_bautismo",
+    lugar: "lugar_del_bautismo",
+    oficiante: "sacerdote_oficiante_rev_p",
+    lugarEmision: "lugar_de_emision",
+    fechaEmision: "fecha_de_emision",
+  },
+  comunion: {
+    fecha: "fecha_de_la_primera_comunion",
+    lugar: "lugar_de_la_celebracion",
+    oficiante: "sacerdote_celebrante_rev_p",
+    lugarEmision: "lugar_de_emision",
+    fechaEmision: "fecha_de_emision",
+  },
+  confirmacion: {
+    fecha: "fecha_de_confirmacion",
+    lugar: "parroquia_iglesia_de_celebracion",
+    oficiante: "realizada_por_monsenor",
+    lugarEmision: "ciudad_de_emision",
+    fechaEmision: "fecha_de_emision",
+  },
+  matrimonio: {
+    fecha: "fecha_del_matrimonio",
+    lugar: "iglesia_o_templo_de_celebracion",
+    oficiante: "sacerdote_u_oficiante_en_presencia_del_r_p",
+    lugarEmision: "lugar_de_expedicion_de_la_constancia",
+    fechaEmision: "fecha_de_expedicion",
+  },
+};
 
 const sharedBookFields: Field[] = [
   { label: "Libro No.", type: "text" },
@@ -248,10 +302,12 @@ function InputField({
   field,
   index,
   parishes,
+  initialValues,
 }: {
   field: Field;
   index: number;
   parishes: Parish[];
+  initialValues?: Record<string, string>;
 }) {
   const id = `sacrament-field-${index}-${field.label
     .toLowerCase()
@@ -282,7 +338,7 @@ function InputField({
       {field.type === "parroquia" ? (
         <select
           className={classes}
-          defaultValue=""
+          defaultValue={initialValues?.[name] ?? ""}
           id={id}
           name={name}
           required={field.required}
@@ -297,7 +353,7 @@ function InputField({
       ) : field.type === "select" ? (
         <select
           className={classes}
-          defaultValue=""
+          defaultValue={initialValues?.[name] ?? ""}
           id={id}
           name={name}
           required={field.required}
@@ -312,6 +368,7 @@ function InputField({
           className={`${classes} min-h-16 resize-y py-2`}
           id={id}
           name={name}
+          defaultValue={initialValues?.[name] ?? ""}
           placeholder="Escriba aquí..."
           required={field.required}
         />
@@ -320,6 +377,7 @@ function InputField({
           className={classes}
           id={id}
           name={name}
+          defaultValue={initialValues?.[name] ?? ""}
           type={field.type ?? "text"}
           required={field.required}
           pattern={
@@ -351,6 +409,7 @@ export default function SacramentForm({
   kind,
   onCancel,
   onSaved,
+  recordId,
 }: SacramentFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const content = formContent[kind];
@@ -366,6 +425,145 @@ export default function SacramentForm({
   const [parishes, setParishes] = useState<Parish[]>([]);
   const [parishesError, setParishesError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [recordData, setRecordData] = useState<SacramentRecord | null>(null);
+  const [initialValues, setInitialValues] = useState<Record<string, string>>();
+  const [loadingRecord, setLoadingRecord] = useState(Boolean(recordId));
+  const [recordError, setRecordError] = useState("");
+
+  useEffect(() => {
+    if (!recordId) {
+      setLoadingRecord(false);
+      return;
+    }
+
+    const currentRecordId = recordId;
+    let cancelled = false;
+    async function loadRecord() {
+      setLoadingRecord(true);
+      setRecordError("");
+      try {
+        const response = await apiFetch(`/sacramentos/${encodeURIComponent(currentRecordId)}`);
+        const result: unknown = await response.json();
+        if (!response.ok) {
+          throw new Error(
+            result &&
+              typeof result === "object" &&
+              "error" in result &&
+              typeof result.error === "string"
+              ? result.error
+              : "No se pudo cargar el sacramento.",
+          );
+        }
+        if (
+          !result ||
+          typeof result !== "object" ||
+          !("sacramento" in result) ||
+          !result.sacramento ||
+          typeof result.sacramento !== "object"
+        ) {
+          throw new Error("La API devolvió un sacramento con formato no válido.");
+        }
+
+        const raw = result.sacramento as Record<string, unknown>;
+        if (
+          raw.id !== currentRecordId ||
+          typeof raw.id !== "string" ||
+          raw.tipo_sacramento !== kind ||
+          typeof raw.fecha_evento !== "string" ||
+          !Array.isArray(raw.participantes)
+        ) {
+          throw new Error("El sacramento no coincide con el tipo que se va a editar.");
+        }
+        const additional =
+          raw.datos_adicionales &&
+          typeof raw.datos_adicionales === "object" &&
+          !Array.isArray(raw.datos_adicionales)
+            ? Object.fromEntries(
+                Object.entries(raw.datos_adicionales).filter(
+                  ([, value]) => typeof value === "string",
+                ),
+              )
+            : {};
+        const participants = raw.participantes.map((participant) => {
+          if (
+            !participant ||
+            typeof participant !== "object" ||
+            !("rol_participacion" in participant) ||
+            typeof participant.rol_participacion !== "string" ||
+            !("nombre_completo" in participant) ||
+            typeof participant.nombre_completo !== "string"
+          ) {
+            throw new Error("La lista de participantes del sacramento no es válida.");
+          }
+          return {
+            feligres_id:
+              "feligres_id" in participant && typeof participant.feligres_id === "string"
+                ? participant.feligres_id
+                : null,
+            rol_participacion: participant.rol_participacion,
+            nombre_completo: participant.nombre_completo,
+          };
+        });
+        const loaded: SacramentRecord = {
+          id: raw.id,
+          tipo_sacramento: kind,
+          feligres_id: typeof raw.feligres_id === "string" ? raw.feligres_id : null,
+          lugar_evento_id:
+            typeof raw.lugar_evento_id === "string" ? raw.lugar_evento_id : null,
+          fecha_evento: raw.fecha_evento,
+          oficiante: typeof raw.oficiante === "string" ? raw.oficiante : "",
+          numero_libro: typeof raw.numero_libro === "string" ? raw.numero_libro : null,
+          pagina_folio: typeof raw.pagina_folio === "string" ? raw.pagina_folio : null,
+          numero_partida: typeof raw.numero_partida === "string" ? raw.numero_partida : null,
+          lugar_emision: typeof raw.lugar_emision === "string" ? raw.lugar_emision : null,
+          fecha_emision: typeof raw.fecha_emision === "string" ? raw.fecha_emision : null,
+          observaciones: typeof raw.observaciones === "string" ? raw.observaciones : null,
+          datos_adicionales: additional,
+          participantes: participants,
+        };
+        const fieldNames = sacramentFields[kind];
+        const values = {
+          ...additional,
+          libro_no: loaded.numero_libro ?? "",
+          pag_folio: loaded.pagina_folio ?? "",
+          partida_no: loaded.numero_partida ?? "",
+          [fieldNames.fecha]: loaded.fecha_evento,
+          [fieldNames.lugar]: loaded.lugar_evento_id ?? additional[fieldNames.lugar] ?? "",
+          [fieldNames.oficiante]: loaded.oficiante,
+          [fieldNames.lugarEmision]: loaded.lugar_emision ?? "",
+          [fieldNames.fechaEmision]: loaded.fecha_emision ?? "",
+          observaciones: loaded.observaciones ?? "",
+        };
+        if (!cancelled) {
+          setRecordData(loaded);
+          setInitialValues(values);
+          setSelectedParishionerId(loaded.feligres_id);
+          setSelectedSpouseId(
+            participants.find((participant) => participant.rol_participacion === "esposo")
+              ?.feligres_id ?? null,
+          );
+          setSelectedWifeId(
+            participants.find((participant) => participant.rol_participacion === "esposa")
+              ?.feligres_id ?? null,
+          );
+          setSearchMessage("Editando un sacramento registrado en esta parroquia.");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setRecordError(
+            error instanceof Error ? error.message : "No se pudo cargar el sacramento.",
+          );
+        }
+      } finally {
+        if (!cancelled) setLoadingRecord(false);
+      }
+    }
+
+    void loadRecord();
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, recordId]);
 
   useEffect(() => {
     async function loadParishes() {
@@ -636,47 +834,7 @@ export default function SacramentForm({
       return;
     }
 
-    const camposPorSacramento: Record<
-      SacramentKind,
-      {
-        fecha: string;
-        lugar: string;
-        oficiante: string;
-        lugarEmision: string;
-        fechaEmision: string;
-      }
-    > = {
-      bautismo: {
-        fecha: "fecha_del_bautismo",
-        lugar: "lugar_del_bautismo",
-        oficiante: "sacerdote_oficiante_rev_p",
-        lugarEmision: "lugar_de_emision",
-        fechaEmision: "fecha_de_emision",
-      },
-      comunion: {
-        fecha: "fecha_de_la_primera_comunion",
-        lugar: "lugar_de_la_celebracion",
-        oficiante: "sacerdote_celebrante_rev_p",
-        lugarEmision: "lugar_de_emision",
-        fechaEmision: "fecha_de_emision",
-      },
-      confirmacion: {
-        fecha: "fecha_de_confirmacion",
-        lugar: "parroquia_iglesia_de_celebracion",
-        oficiante: "realizada_por_monsenor",
-        lugarEmision: "ciudad_de_emision",
-        fechaEmision: "fecha_de_emision",
-      },
-      matrimonio: {
-        fecha: "fecha_del_matrimonio",
-        lugar: "iglesia_o_templo_de_celebracion",
-        oficiante: "sacerdote_u_oficiante_en_presencia_del_r_p",
-        lugarEmision: "lugar_de_expedicion_de_la_constancia",
-        fechaEmision: "fecha_de_expedicion",
-      },
-    };
-
-    const campos = camposPorSacramento[kind];
+    const campos = sacramentFields[kind];
 
     const obtenerValor = (nombre: string) =>
       datos[nombre]?.trim() || null;
@@ -714,28 +872,38 @@ export default function SacramentForm({
 
     try {
       setIsSaving(true);
-      setSearchMessage("Guardando registro sacramental...");
+      setSearchMessage(recordId ? "Guardando cambios del sacramento..." : "Guardando registro sacramental...");
 
-      const response = await apiFetch("/sacramentos", {
-        method: "POST",
+      const response = await apiFetch(
+        recordId ? `/sacramentos/${encodeURIComponent(recordId)}` : "/sacramentos",
+        {
+        method: recordId ? "PUT" : "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
-      });
+        },
+      );
 
       const resultado = await response.json();
 
       if (!response.ok) {
         throw new Error(
-          resultado.error || "No se pudo registrar el sacramento."
+          resultado.error ||
+            (recordId
+              ? "No se pudieron guardar los cambios del sacramento."
+              : "No se pudo registrar el sacramento.")
         );
       }
 
       setSearchMessage(
         resultado.mensaje || "Sacramento registrado correctamente."
       );
-      recordEvent("record", moduleName, "Registro sacramental creado");
+      recordEvent(
+        "record",
+        moduleName,
+        recordId ? "Registro sacramental actualizado" : "Registro sacramental creado",
+      );
 
       clearForm();
       onSaved();
@@ -751,6 +919,7 @@ export default function SacramentForm({
   }
 
   function clearForm() {
+    if (recordId) return;
     formRef.current?.reset();
     setSelectedParishionerId(null);
     setSelectedSpouseId(null);
@@ -759,6 +928,22 @@ export default function SacramentForm({
     setSearchTerm("");
     setSearchResults([]);
     setSearchMessage("");
+  }
+
+  if (recordId && loadingRecord) {
+    return <p role="status" className="mx-auto max-w-[1080px] p-8 text-center">Cargando sacramento…</p>;
+  }
+  if (recordId && (recordError || !recordData || !initialValues)) {
+    return (
+      <section className="mx-auto max-w-[1080px] p-8">
+        <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+          {recordError || "No se pudo cargar el sacramento para editarlo."}
+        </p>
+        <button type="button" onClick={onCancel} className="mt-4 text-sm font-bold text-[#0F5CA9]">
+          Volver
+        </button>
+      </section>
+    );
   }
 
   return (
@@ -775,7 +960,7 @@ export default function SacramentForm({
       <div className="mb-4 flex min-h-12 items-center gap-3 rounded-full bg-gradient-to-r from-[#002B5C] via-[#0F5CA9] to-[#4FA3E3] px-5 text-white shadow-sm">
         <Church aria-hidden="true" className="size-5 shrink-0" />
         <h1 className="text-sm font-bold sm:text-base">
-          {content.barTitle}
+          {recordId ? `Editar acta · ${sacramentLabels[kind]}` : content.barTitle}
         </h1>
       </div>
 
@@ -835,7 +1020,7 @@ export default function SacramentForm({
         <div className="mb-5 flex items-center justify-center gap-2">
           <BookOpen aria-hidden="true" className="size-5 text-[#DCA123]" />
           <h2 className="text-center text-base font-bold text-[#002B5C] sm:text-lg">
-            {content.title}
+            {recordId ? `Editar registro de ${sacramentLabels[kind]}` : content.title}
           </h2>
         </div>
 
@@ -945,6 +1130,7 @@ export default function SacramentForm({
                     index={sectionIndex * 20 + fieldIndex}
                     key={`${section.title}-${field.label}`}
                     parishes={parishes}
+                    initialValues={initialValues}
                   />
                 ))}
               </div>
@@ -953,20 +1139,22 @@ export default function SacramentForm({
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#d6e1e8] pt-4">
-          <button
-            className="flex h-9 items-center gap-1.5 rounded-full border border-dashed border-[#0F5CA9] bg-white px-5 text-xs font-bold text-[#0F5CA9] transition hover:bg-[#eaf5fd]"
-            onClick={clearForm}
-            type="button"
-            disabled={isSaving}
-          >
-            <Eraser aria-hidden="true" className="size-4" />
-            Limpiar casillas
-          </button>
+          {!recordId && (
+            <button
+              className="flex h-9 items-center gap-1.5 rounded-full border border-dashed border-[#0F5CA9] bg-white px-5 text-xs font-bold text-[#0F5CA9] transition hover:bg-[#eaf5fd]"
+              onClick={clearForm}
+              type="button"
+              disabled={isSaving}
+            >
+              <Eraser aria-hidden="true" className="size-4" />
+              Limpiar casillas
+            </button>
+          )}
 
           <div className="flex flex-1 justify-end gap-3">
             <button
               className="h-9 min-w-28 rounded-full border border-[#0F5CA9] bg-white px-5 text-xs font-bold text-[#0F5CA9] transition hover:bg-[#eef7fd]"
-              onClick={clearForm}
+              onClick={recordId ? onCancel : clearForm}
               type="button"
               disabled={isSaving}
             >
@@ -978,7 +1166,7 @@ export default function SacramentForm({
               type="submit"
               disabled={isSaving}
             >
-              {isSaving ? "Guardando..." : "Registrar"}
+              {isSaving ? "Guardando..." : recordId ? "Guardar cambios" : "Registrar"}
             </button>
           </div>
         </div>

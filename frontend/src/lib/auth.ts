@@ -23,7 +23,9 @@ function isAuthUser(value: unknown): value is AuthUser {
     typeof user.username === "string" &&
     typeof user.displayName === "string" &&
     (typeof user.email === "string" || user.email === null) &&
-    (user.role === "administrador" || user.role === "operador" || user.role === "consulta")
+    (user.role === "parroco" ||
+      user.role === "administrador" ||
+      user.role === "secretaria")
   );
 }
 

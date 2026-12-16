@@ -204,10 +204,11 @@ async function ensureInitialAdministrator() {
     password === "PARROQUIA";
 
   if (!username && !displayName && !password) {
-    const existingAdministrator = await pool.query(
+    const existingNamedPriest = await pool.query(
       `SELECT 1
        FROM usuarios
-       WHERE rol = 'administrador'
+       WHERE rol = 'parroco'
+         AND nombre_usuario = 'parroco'
          AND esta_activo = TRUE
          AND parroquia_id = (
            SELECT id
@@ -219,8 +220,39 @@ async function ensureInitialAdministrator() {
        LIMIT 1`,
       ["San Juan Bautista"],
     );
-    if (existingAdministrator.rowCount > 0) return;
-    throw new Error("Configura INITIAL_ADMIN_USERNAME, INITIAL_ADMIN_NAME e INITIAL_ADMIN_PASSWORD.");
+    if (existingNamedPriest.rowCount > 0) {
+      return;
+    }
+
+    const namedParishPriest = await pool.query(
+      `SELECT id
+       FROM usuarios
+       WHERE nombre_usuario = 'parroco'
+         AND rol = 'administrador'
+         AND esta_activo = TRUE
+         AND parroquia_id = (
+           SELECT id
+           FROM parroquias
+           WHERE LOWER(BTRIM(nombre)) = LOWER($1)
+           ORDER BY id
+           LIMIT 1
+         )
+       ORDER BY id
+       LIMIT 1`,
+      ["San Juan Bautista"],
+    );
+    if (namedParishPriest.rowCount > 0) {
+      await pool.query(
+        `UPDATE usuarios
+         SET rol = 'parroco'
+         WHERE id = $1`,
+        [namedParishPriest.rows[0].id],
+      );
+      return;
+    }
+    throw new Error(
+      "No existe una cuenta parroco activa. Configura INITIAL_ADMIN_USERNAME=parroco, INITIAL_ADMIN_NAME e INITIAL_ADMIN_PASSWORD.",
+    );
   }
   if (!username || !displayName || !password) {
     throw new Error(
@@ -228,6 +260,7 @@ async function ensureInitialAdministrator() {
     );
   }
   if (
+    (!legacyPasswordAllowed && username.trim().toLowerCase() !== "parroco") ||
     username.trim().length > 80 ||
     !/^[a-zA-Z0-9._-]+$/.test(username.trim()) ||
     displayName.trim().length > 180 ||
@@ -251,10 +284,18 @@ async function ensureInitialAdministrator() {
     );
 
     if (existing.rowCount > 0) {
-      if (existing.rows[0].rol !== "administrador" || !existing.rows[0].esta_activo) {
+      if (
+        !["parroco", "administrador"].includes(existing.rows[0].rol) ||
+        !existing.rows[0].esta_activo
+      ) {
         throw new Error(
-          "El usuario inicial ya existe pero no es un administrador activo; corrige la cuenta antes de arrancar.",
+          "El usuario inicial ya existe pero no es una cuenta activa con permisos administrativos.",
         );
+      }
+      if (existing.rows[0].rol !== "parroco") {
+        await client.query("UPDATE usuarios SET rol = 'parroco' WHERE id = $1", [
+          existing.rows[0].id,
+        ]);
       }
       if (process.env.INITIAL_ADMIN_RESET_PASSWORD === "true") {
         await client.query(
@@ -303,7 +344,7 @@ async function ensureInitialAdministrator() {
         hash_contrasena,
         rol
       )
-      VALUES ($1, $2, $3, $4, $5, 'administrador')
+      VALUES ($1, $2, $3, $4, $5, 'parroco')
       RETURNING id`,
       [
         parishId,
@@ -329,11 +370,11 @@ async function ensureInitialAdministrator() {
           evento_id: randomUUID(),
           categoria: "activity",
           modulo: "Administración",
-          accion: "Administrador inicial creado",
+          accion: "Párroco inicial creado",
           campo: username.trim().toLowerCase(),
           nombre_usuario: username.trim().toLowerCase(),
           nombre_visible: displayName.trim(),
-          rol: "administrador",
+          rol: "parroco",
         }),
       ],
     );
@@ -343,7 +384,7 @@ async function ensureInitialAdministrator() {
         "Se habilitó la contraseña inicial temporal PARROQUIA; cámbiala y elimina ALLOW_LEGACY_ADMIN_PASSWORD.",
       );
     }
-    console.log("Se creó el administrador inicial configurado en el entorno.");
+    console.log("Se creó el párroco inicial configurado en el entorno.");
   } catch (error) {
     await client.query("ROLLBACK").catch((rollbackError) => {
       console.error("Error al revertir el alta del administrador inicial:", rollbackError.message);
@@ -490,16 +531,23 @@ app.get("/auth/me", (request, response) => {
   return response.status(200).json({ user: request.user });
 });
 
-function requireAdministrator(request, response, next) {
-  if (request.user.role !== "administrador") {
-    return response.status(403).json({ error: "Se requieren permisos de administrador." });
+function requireParishPriest(request, response, next) {
+  if (request.user.role !== "parroco") {
+    return response.status(403).json({ error: "Se requieren permisos de párroco." });
   }
   return next();
 }
 
 function requireOperator(request, response, next) {
-  if (request.user.role === "consulta") {
-    return response.status(403).json({ error: "Tu cuenta solo tiene permisos de consulta." });
+  if (request.user.role === "secretaria") {
+    return response.status(403).json({ error: "Tu cuenta solo puede buscar e imprimir certificados." });
+  }
+  return next();
+}
+
+function requireStaff(request, response, next) {
+  if (request.user.role === "secretaria") {
+    return response.status(403).json({ error: "No tienes permisos para consultar este módulo." });
   }
   return next();
 }
@@ -602,7 +650,7 @@ const parishionerSelect = `id::text AS id, nombres, apellidos, numero_identidad,
   telefono, telefono_emergencia, direccion, lugar_origen, estado,
   TO_CHAR(fecha_registro, 'YYYY-MM-DD') AS fecha_registro, observaciones, creado_en`;
 
-app.get("/feligreses", async (request, response) => {
+app.get("/feligreses", requireStaff, async (request, response) => {
   try {
     const result = await pool.query(
       `SELECT ${parishionerSelect}
@@ -779,7 +827,7 @@ app.get("/feligreses/:id/sacramentos", async (request, response) => {
   }
 });
 
-app.get("/sacramentos/totales", async (request, response) => {
+app.get("/sacramentos/totales", requireStaff, async (request, response) => {
   try {
     const result = await pool.query(
       `SELECT
@@ -801,6 +849,46 @@ app.get("/sacramentos/totales", async (request, response) => {
   } catch (error) {
     console.error("Error al consultar totales sacramentales:", error.message);
     return response.status(500).json({ error: "No se pudieron consultar los totales sacramentales." });
+  }
+});
+
+app.get("/sacramentos/:id", requireOperator, async (request, response) => {
+  const id = parsePositiveId(request.params.id);
+  if (!id) {
+    return response.status(400).json({ error: "El ID del sacramento no es válido." });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT rs.id::text AS id, rs.tipo_sacramento, rs.feligres_id::text AS feligres_id,
+              rs.lugar_evento, p.id::text AS lugar_evento_id,
+              TO_CHAR(rs.fecha_evento, 'YYYY-MM-DD') AS fecha_evento, rs.oficiante,
+              rs.numero_libro, rs.pagina_folio, rs.numero_partida, rs.lugar_emision,
+              TO_CHAR(rs.fecha_emision, 'YYYY-MM-DD') AS fecha_emision,
+              rs.observaciones, rs.datos_adicionales,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                  'feligres_id', ps.feligres_id::text,
+                  'rol_participacion', ps.rol_participacion,
+                  'nombre_completo', ps.nombre_completo
+                ) ORDER BY ps.id)
+                FROM participantes_sacramentos ps
+                WHERE ps.registro_sacramental_id = rs.id
+              ), '[]'::json) AS participantes
+       FROM registros_sacramentales rs
+       LEFT JOIN parroquias p ON p.nombre = rs.lugar_evento
+       WHERE rs.id = $1 AND rs.parroquia_id = $2
+       ORDER BY p.id
+       LIMIT 1`,
+      [id, request.user.parishId],
+    );
+    if (result.rowCount === 0) {
+      return response.status(404).json({ error: "No se encontró el sacramento." });
+    }
+    return response.status(200).json({ sacramento: result.rows[0] });
+  } catch (error) {
+    console.error("Error al consultar sacramento:", error.message);
+    return response.status(500).json({ error: "No se pudo consultar el sacramento." });
   }
 });
 
@@ -998,6 +1086,215 @@ app.post("/sacramentos", requireOperator, async (request, response) => {
   }
 });
 
+app.put("/sacramentos/:id", requireOperator, async (request, response) => {
+  const id = parsePositiveId(request.params.id);
+  const {
+    tipo_sacramento,
+    feligres_id,
+    fecha_evento,
+    lugar_evento,
+    oficiante,
+    numero_libro,
+    pagina_folio,
+    numero_partida,
+    lugar_emision,
+    fecha_emision,
+    observaciones,
+    datos_adicionales,
+    participantes,
+  } = request.body ?? {};
+  const tiposPermitidos = ["bautismo", "comunion", "confirmacion", "matrimonio"];
+  const lugarEventoId = parsePositiveId(lugar_evento);
+
+  if (!id) {
+    return response.status(400).json({ error: "El ID del sacramento no es válido." });
+  }
+  if (!tiposPermitidos.includes(tipo_sacramento)) {
+    return response.status(400).json({ error: "Tipo de sacramento no válido." });
+  }
+  if (!isValidDate(fecha_evento) || !lugarEventoId) {
+    return response.status(400).json({ error: "La fecha o parroquia de la celebración no es válida." });
+  }
+  if (typeof oficiante !== "string" || !oficiante.trim() || oficiante.trim().length > 180) {
+    return response.status(400).json({ error: "El nombre del oficiante es obligatorio y no puede superar 180 caracteres." });
+  }
+  if (
+    fecha_emision != null &&
+    fecha_emision !== "" &&
+    !isValidDate(fecha_emision)
+  ) {
+    return response.status(400).json({ error: "La fecha de emisión no es válida." });
+  }
+  if (
+    ![numero_libro, pagina_folio, numero_partida].every(
+      (value) => value == null || value === "" || (typeof value === "string" && value.trim().length <= 40),
+    ) ||
+    (lugar_emision != null &&
+      lugar_emision !== "" &&
+      (typeof lugar_emision !== "string" || lugar_emision.trim().length > 180)) ||
+    (observaciones != null && typeof observaciones !== "string")
+  ) {
+    return response.status(400).json({ error: "Uno o más datos del registro no son válidos." });
+  }
+  if (
+    datos_adicionales != null &&
+    (typeof datos_adicionales !== "object" || Array.isArray(datos_adicionales))
+  ) {
+    return response.status(400).json({ error: "Los datos adicionales no tienen un formato válido." });
+  }
+  if (!Array.isArray(participantes) || participantes.length > 100) {
+    return response.status(400).json({ error: "La lista de participantes no es válida." });
+  }
+
+  const feligresId = feligres_id == null ? null : parsePositiveId(String(feligres_id));
+  if (feligres_id != null && !feligresId) {
+    return response.status(400).json({ error: "El ID del feligrés no es válido." });
+  }
+  if (tipo_sacramento === "matrimonio" && feligresId !== null) {
+    return response.status(400).json({ error: "El matrimonio debe guardar los contrayentes como participantes." });
+  }
+
+  const normalizedParticipants = [];
+  for (const participant of participantes) {
+    if (
+      !participant ||
+      typeof participant.rol_participacion !== "string" ||
+      !participant.rol_participacion.trim() ||
+      participant.rol_participacion.trim().length > 40 ||
+      typeof participant.nombre_completo !== "string" ||
+      !participant.nombre_completo.trim() ||
+      participant.nombre_completo.trim().length > 240
+    ) {
+      return response.status(400).json({ error: "Hay participantes con información incompleta o no válida." });
+    }
+    const participantId =
+      participant.feligres_id == null
+        ? null
+        : parsePositiveId(String(participant.feligres_id));
+    if (participant.feligres_id != null && !participantId) {
+      return response.status(400).json({ error: "El ID de un participante no es válido." });
+    }
+    normalizedParticipants.push({
+      feligres_id: participantId,
+      rol_participacion: participant.rol_participacion.trim(),
+      nombre_completo: participant.nombre_completo.trim(),
+    });
+  }
+
+  const rolesTitular = {
+    bautismo: "bautizado",
+    comunion: "comulgante",
+    confirmacion: "confirmado",
+  };
+  if (
+    tipo_sacramento !== "matrimonio" &&
+    !normalizedParticipants.some(
+      (participant) => participant.rol_participacion === rolesTitular[tipo_sacramento],
+    )
+  ) {
+    return response.status(400).json({ error: "Debe ingresar los datos de la persona del sacramento." });
+  }
+  if (tipo_sacramento === "matrimonio") {
+    const esposo = normalizedParticipants.find((participant) => participant.rol_participacion === "esposo");
+    const esposa = normalizedParticipants.find((participant) => participant.rol_participacion === "esposa");
+    if (!esposo || !esposa) {
+      return response.status(400).json({ error: "Debe ingresar los datos del esposo y de la esposa." });
+    }
+    if (esposo.feligres_id && esposo.feligres_id === esposa.feligres_id) {
+      return response.status(400).json({ error: "Los contrayentes deben ser dos feligreses diferentes." });
+    }
+  }
+
+  const linkedParishionerIds = [
+    ...new Set([
+      ...(feligresId ? [feligresId] : []),
+      ...normalizedParticipants.flatMap((participant) =>
+        participant.feligres_id ? [participant.feligres_id] : [],
+      ),
+    ]),
+  ];
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+    const existing = await client.query(
+      "SELECT id FROM registros_sacramentales WHERE id = $1 AND parroquia_id = $2",
+      [id, request.user.parishId],
+    );
+    if (existing.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return response.status(404).json({ error: "No se encontró el sacramento." });
+    }
+
+    const place = await client.query("SELECT nombre FROM parroquias WHERE id = $1", [lugarEventoId]);
+    if (place.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return response.status(400).json({ error: "La parroquia seleccionada no existe." });
+    }
+    if (linkedParishionerIds.length > 0) {
+      const linkedPeople = await client.query(
+        "SELECT id FROM feligreses WHERE parroquia_id = $1 AND id = ANY($2::bigint[])",
+        [request.user.parishId, linkedParishionerIds],
+      );
+      if (linkedPeople.rowCount !== linkedParishionerIds.length) {
+        await client.query("ROLLBACK");
+        return response.status(400).json({ error: "Uno o más feligreses no pertenecen a esta parroquia." });
+      }
+    }
+
+    await client.query(
+      `UPDATE registros_sacramentales
+       SET tipo_sacramento = $3, feligres_id = $4, fecha_evento = $5, lugar_evento = $6,
+           oficiante = $7, numero_libro = $8, pagina_folio = $9, numero_partida = $10,
+           lugar_emision = $11, fecha_emision = $12, observaciones = $13,
+           datos_adicionales = $14, actualizado_por = $15, actualizado_en = NOW()
+       WHERE id = $1 AND parroquia_id = $2`,
+      [
+        id,
+        request.user.parishId,
+        tipo_sacramento,
+        feligresId,
+        fecha_evento,
+        place.rows[0].nombre,
+        oficiante.trim(),
+        numero_libro?.trim() || null,
+        pagina_folio?.trim() || null,
+        numero_partida?.trim() || null,
+        lugar_emision?.trim() || null,
+        fecha_emision || null,
+        observaciones?.trim() || null,
+        JSON.stringify(datos_adicionales ?? {}),
+        request.user.id,
+      ],
+    );
+    await client.query(
+      "DELETE FROM participantes_sacramentos WHERE registro_sacramental_id = $1",
+      [id],
+    );
+    for (const participant of normalizedParticipants) {
+      await client.query(
+        `INSERT INTO participantes_sacramentos (
+           registro_sacramental_id, feligres_id, rol_participacion, nombre_completo
+         )
+         VALUES ($1, $2, $3, $4)`,
+        [id, participant.feligres_id, participant.rol_participacion, participant.nombre_completo],
+      );
+    }
+    await client.query("COMMIT");
+    return response.status(200).json({ mensaje: "Sacramento actualizado correctamente." });
+  } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir la actualización sacramental:", rollbackError.message);
+      });
+    }
+    console.error("Error al actualizar sacramento:", error.message);
+    return response.status(500).json({ error: "No se pudieron guardar los cambios del sacramento." });
+  } finally {
+    client?.release();
+  }
+});
+
 function parseParishInput(body) {
   const { nombre, diocesis, direccion } = body ?? {};
   const values = {
@@ -1019,7 +1316,7 @@ function parseParishInput(body) {
   return { value: values };
 }
 
-app.get("/parroquias", async (_request, response) => {
+app.get("/parroquias", requireStaff, async (_request, response) => {
   try {
     const result = await pool.query(
       `SELECT id::text AS id, nombre, diocesis, direccion
@@ -1033,7 +1330,7 @@ app.get("/parroquias", async (_request, response) => {
   }
 });
 
-app.post("/parroquias", requireAdministrator, async (request, response) => {
+app.post("/parroquias", requireParishPriest, async (request, response) => {
   const parsed = parseParishInput(request.body);
   if (parsed.error) {
     return response.status(400).json({ error: parsed.error });
@@ -1053,7 +1350,7 @@ app.post("/parroquias", requireAdministrator, async (request, response) => {
   }
 });
 
-app.patch("/parroquias/:id", requireAdministrator, async (request, response) => {
+app.patch("/parroquias/:id", requireParishPriest, async (request, response) => {
   const parishId = Number(request.params.id);
   const parsed = parseParishInput(request.body);
   if (!Number.isSafeInteger(parishId) || parishId < 1) {
@@ -1081,7 +1378,7 @@ app.patch("/parroquias/:id", requireAdministrator, async (request, response) => 
   }
 });
 
-app.delete("/parroquias/:id", requireAdministrator, async (request, response) => {
+app.delete("/parroquias/:id", requireParishPriest, async (request, response) => {
   const parishId = Number(request.params.id);
   if (!Number.isSafeInteger(parishId) || parishId < 1) {
     return response.status(400).json({ error: "El ID de la parroquia no es válido." });
@@ -1106,7 +1403,7 @@ app.delete("/parroquias/:id", requireAdministrator, async (request, response) =>
   }
 });
 
-app.get("/intenciones", async (request, response) => {
+app.get("/intenciones", requireStaff, async (request, response) => {
   const { desde, hasta } = request.query;
 
   if (!isValidDate(desde) || !isValidDate(hasta) || desde > hasta) {
@@ -1375,7 +1672,7 @@ app.post("/auth/change-password", async (request, response) => {
   }
 });
 
-app.get("/eventos", async (request, response) => {
+app.get("/eventos", requireStaff, async (request, response) => {
   const requestedLimit = Number(request.query.limit ?? 1000);
   if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 1000) {
     return response.status(400).json({
@@ -1391,11 +1688,13 @@ app.get("/eventos", async (request, response) => {
         COALESCE(valores_nuevos->>'categoria', 'activity') AS category,
         COALESCE(valores_nuevos->>'modulo', tipo_entidad) AS module,
         COALESCE(valores_nuevos->>'accion', accion) AS action,
-        valores_nuevos->>'campo' AS field
+        valores_nuevos->>'campo' AS field,
+        COALESCE(usuarios.nombre_visible, usuarios.nombre_usuario, 'Usuario desconocido') AS actor
       FROM registros_auditoria
-      WHERE parroquia_id = $2
+      LEFT JOIN usuarios ON usuarios.id = registros_auditoria.usuario_id
+      WHERE registros_auditoria.parroquia_id = $2
         AND valores_nuevos ? 'evento_id'
-      ORDER BY ocurrido_en DESC, id
+      ORDER BY ocurrido_en DESC, registros_auditoria.id
       LIMIT $1`,
       [requestedLimit, request.user.parishId],
     );
@@ -1411,6 +1710,51 @@ app.get("/eventos", async (request, response) => {
     return response.status(500).json({
       error: "No se pudieron consultar los eventos.",
     });
+  }
+});
+
+app.get("/reportes/registros", requireStaff, async (request, response) => {
+  const requestedLimit = Number(request.query.limit ?? 10000);
+  if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 20000) {
+    return response.status(400).json({
+      error: "El límite debe ser un número entero entre 1 y 20000.",
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT id, "occurredAt", category, module, action, actor
+       FROM (
+         SELECT
+           'feligres-' || f.id::text AS id,
+           TO_CHAR(f.fecha_registro, 'YYYY-MM-DD') || 'T12:00:00' AS "occurredAt",
+           'record' AS category,
+           'Feligreses' AS module,
+           'Feligrés registrado' AS action,
+           COALESCE(u.nombre_visible, u.nombre_usuario, 'Usuario desconocido') AS actor
+         FROM feligreses f
+         LEFT JOIN usuarios u ON u.id = f.creado_por
+         WHERE f.parroquia_id = $1
+         UNION ALL
+         SELECT
+           'sacramento-' || rs.id::text AS id,
+           TO_CHAR(rs.fecha_evento, 'YYYY-MM-DD') || 'T12:00:00' AS "occurredAt",
+           'record' AS category,
+           'Sacramentos · ' || INITCAP(rs.tipo_sacramento) AS module,
+           'Sacramento registrado' AS action,
+           COALESCE(u.nombre_visible, u.nombre_usuario, 'Usuario desconocido') AS actor
+         FROM registros_sacramentales rs
+         LEFT JOIN usuarios u ON u.id = rs.creado_por
+         WHERE rs.parroquia_id = $1
+       ) registros
+       ORDER BY "occurredAt" DESC, id
+       LIMIT $2`,
+      [request.user.parishId, requestedLimit],
+    );
+    return response.status(200).json({ events: result.rows });
+  } catch (error) {
+    console.error("Error al consultar registros para reportes:", error.message);
+    return response.status(500).json({ error: "No se pudieron consultar los registros del reporte." });
   }
 });
 
@@ -1513,7 +1857,7 @@ app.post("/eventos", async (request, response) => {
   }
 });
 
-app.get("/usuarios", requireAdministrator, async (request, response) => {
+app.get("/usuarios", requireParishPriest, async (request, response) => {
   try {
     const result = await pool.query(
       `SELECT
@@ -1537,12 +1881,12 @@ app.get("/usuarios", requireAdministrator, async (request, response) => {
   }
 });
 
-app.post("/usuarios", requireAdministrator, async (request, response) => {
+app.post("/usuarios", requireParishPriest, async (request, response) => {
   const { username, displayName, email, password, role } = request.body ?? {};
   const normalizedUsername = typeof username === "string" ? username.trim().toLowerCase() : "";
   const normalizedName = typeof displayName === "string" ? displayName.trim() : "";
   const normalizedEmail = typeof email === "string" ? email.trim() : "";
-  const allowedRoles = ["administrador", "operador", "consulta"];
+  const allowedRoles = ["parroco", "administrador", "secretaria"];
 
   if (
     !/^[a-zA-Z0-9._-]{3,80}$/.test(normalizedUsername) ||
@@ -1634,6 +1978,293 @@ app.post("/usuarios", requireAdministrator, async (request, response) => {
     }
     console.error("Error al crear usuario:", error.message);
     return response.status(500).json({ error: "No se pudo crear el usuario." });
+  } finally {
+    client?.release();
+  }
+});
+
+app.patch("/usuarios/:id", requireParishPriest, async (request, response) => {
+  const id = parsePositiveId(request.params.id);
+  const { username, displayName, email, password, role, active } = request.body ?? {};
+  const normalizedUsername = typeof username === "string" ? username.trim().toLowerCase() : "";
+  const normalizedName = typeof displayName === "string" ? displayName.trim() : "";
+  const normalizedEmail = typeof email === "string" ? email.trim() : "";
+  const allowedRoles = ["parroco", "administrador", "secretaria"];
+
+  if (
+    !id ||
+    !/^[a-zA-Z0-9._-]{3,80}$/.test(normalizedUsername) ||
+    !normalizedName ||
+    normalizedName.length > 180 ||
+    (email !== undefined &&
+      email !== null &&
+      (typeof email !== "string" ||
+        (normalizedEmail &&
+          (normalizedEmail.length > 254 ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail))))) ||
+    (password !== undefined &&
+      (typeof password !== "string" || password.length < 12 || password.length > 128)) ||
+    !allowedRoles.includes(role) ||
+    typeof active !== "boolean"
+  ) {
+    return response.status(400).json({
+      error:
+        "Verifica los datos: usuario (3-80 caracteres), nombre, correo válido, contraseña opcional (12-128 caracteres), rol y estado.",
+    });
+  }
+
+  let client;
+  let transactionOpen = false;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+    transactionOpen = true;
+    await client.query("LOCK TABLE usuarios IN SHARE ROW EXCLUSIVE MODE");
+    const existing = await client.query(
+      `SELECT
+        id::text AS id,
+        nombre_usuario AS username,
+        nombre_visible AS "displayName",
+        correo AS email,
+        rol AS role,
+        esta_activo AS active
+      FROM usuarios
+      WHERE id = $1 AND parroquia_id = $2
+      FOR UPDATE`,
+      [id, request.user.parishId],
+    );
+    if (existing.rowCount === 0) {
+      await client.query("ROLLBACK");
+      transactionOpen = false;
+      return response.status(404).json({ error: "No se encontró el usuario." });
+    }
+
+    const previous = existing.rows[0];
+    const isSelf = String(request.user.id) === id;
+    if (isSelf && (!active || role !== "parroco")) {
+      await client.query("ROLLBACK");
+      transactionOpen = false;
+      return response.status(409).json({
+        error: "No puedes desactivar tu propia cuenta ni cambiar tu rol de párroco.",
+      });
+    }
+
+    if (previous.role === "parroco" && previous.active && (!active || role !== "parroco")) {
+      const anotherPriest = await client.query(
+        `SELECT EXISTS (
+          SELECT 1
+          FROM usuarios
+          WHERE parroquia_id = $1
+            AND rol = 'parroco'
+            AND esta_activo = TRUE
+            AND id <> $2
+        ) AS exists`,
+        [request.user.parishId, id],
+      );
+      if (!anotherPriest.rows[0].exists) {
+        await client.query("ROLLBACK");
+        transactionOpen = false;
+        return response.status(409).json({
+          error: "No se puede desactivar o cambiar el rol del último párroco activo.",
+        });
+      }
+    }
+
+    const passwordHash = password === undefined ? null : await hashPassword(password);
+    const updated = await client.query(
+      `UPDATE usuarios
+       SET nombre_usuario = $3,
+           nombre_visible = $4,
+           correo = $5,
+           rol = $6,
+           esta_activo = $7,
+           hash_contrasena = COALESCE($8, hash_contrasena),
+           actualizado_en = NOW()
+       WHERE id = $1 AND parroquia_id = $2
+       RETURNING
+         id::text AS id,
+         nombre_usuario AS username,
+         nombre_visible AS "displayName",
+         correo AS email,
+         rol AS role,
+         esta_activo AS active,
+         creado_en AS "createdAt",
+         actualizado_en AS "updatedAt"`,
+      [
+        id,
+        request.user.parishId,
+        normalizedUsername,
+        normalizedName,
+        normalizedEmail || null,
+        role,
+        active,
+        passwordHash,
+      ],
+    );
+    const user = updated.rows[0];
+    await client.query(
+      `INSERT INTO registros_auditoria (
+        parroquia_id,
+        usuario_id,
+        accion,
+        tipo_entidad,
+        entidad_id,
+        valores_nuevos
+      )
+      VALUES ($1, $2, 'usuario_actualizado', 'usuarios', $3, $4::jsonb)`,
+      [
+        request.user.parishId,
+        request.user.id,
+        user.id,
+        JSON.stringify({
+          evento_id: randomUUID(),
+          categoria: "activity",
+          modulo: "Administración",
+          accion: "Usuario actualizado",
+          campo: user.username,
+          nombre_usuario: user.username,
+          nombre_visible: user.displayName,
+          correo: user.email,
+          rol: user.role,
+          activo: user.active,
+          valores_anteriores: previous,
+        }),
+      ],
+    );
+    await client.query("COMMIT");
+    transactionOpen = false;
+    return response.status(200).json({ user });
+  } catch (error) {
+    if (transactionOpen) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir la actualización de usuario:", rollbackError.message);
+      });
+    }
+    if (error.code === "23505") {
+      return response.status(409).json({ error: "Ese nombre de usuario ya está registrado." });
+    }
+    console.error("Error al actualizar usuario:", error.message);
+    return response.status(500).json({ error: "No se pudo actualizar el usuario." });
+  } finally {
+    client?.release();
+  }
+});
+
+app.delete("/usuarios/:id", requireParishPriest, async (request, response) => {
+  const id = parsePositiveId(request.params.id);
+  if (!id) {
+    return response.status(400).json({ error: "El ID del usuario no es válido." });
+  }
+
+  let client;
+  let transactionOpen = false;
+  try {
+    client = await pool.connect();
+    await client.query("BEGIN");
+    transactionOpen = true;
+    await client.query("LOCK TABLE usuarios IN SHARE ROW EXCLUSIVE MODE");
+    const existing = await client.query(
+      `SELECT
+        id::text AS id,
+        nombre_usuario AS username,
+        nombre_visible AS "displayName",
+        correo AS email,
+        rol AS role,
+        esta_activo AS active
+      FROM usuarios
+      WHERE id = $1 AND parroquia_id = $2
+      FOR UPDATE`,
+      [id, request.user.parishId],
+    );
+    if (existing.rowCount === 0) {
+      await client.query("ROLLBACK");
+      transactionOpen = false;
+      return response.status(404).json({ error: "No se encontró el usuario." });
+    }
+
+    const previous = existing.rows[0];
+    if (String(request.user.id) === id) {
+      await client.query("ROLLBACK");
+      transactionOpen = false;
+      return response.status(409).json({ error: "No puedes desactivar tu propia cuenta." });
+    }
+    if (previous.role === "parroco" && previous.active) {
+      const anotherPriest = await client.query(
+        `SELECT EXISTS (
+          SELECT 1
+          FROM usuarios
+          WHERE parroquia_id = $1
+            AND rol = 'parroco'
+            AND esta_activo = TRUE
+            AND id <> $2
+        ) AS exists`,
+        [request.user.parishId, id],
+      );
+      if (!anotherPriest.rows[0].exists) {
+        await client.query("ROLLBACK");
+        transactionOpen = false;
+        return response.status(409).json({
+          error: "No se puede desactivar al último párroco activo.",
+        });
+      }
+    }
+
+    const updated = await client.query(
+      `UPDATE usuarios
+       SET esta_activo = FALSE, actualizado_en = NOW()
+       WHERE id = $1 AND parroquia_id = $2
+       RETURNING
+         id::text AS id,
+         nombre_usuario AS username,
+         nombre_visible AS "displayName",
+         correo AS email,
+         rol AS role,
+         esta_activo AS active,
+         creado_en AS "createdAt",
+         actualizado_en AS "updatedAt"`,
+      [id, request.user.parishId],
+    );
+    const user = updated.rows[0];
+    await client.query(
+      `INSERT INTO registros_auditoria (
+        parroquia_id,
+        usuario_id,
+        accion,
+        tipo_entidad,
+        entidad_id,
+        valores_nuevos
+      )
+      VALUES ($1, $2, 'usuario_desactivado', 'usuarios', $3, $4::jsonb)`,
+      [
+        request.user.parishId,
+        request.user.id,
+        user.id,
+        JSON.stringify({
+          evento_id: randomUUID(),
+          categoria: "activity",
+          modulo: "Administración",
+          accion: "Usuario desactivado",
+          campo: user.username,
+          nombre_usuario: user.username,
+          nombre_visible: user.displayName,
+          correo: user.email,
+          rol: user.role,
+          activo: false,
+          valores_anteriores: previous,
+        }),
+      ],
+    );
+    await client.query("COMMIT");
+    transactionOpen = false;
+    return response.status(200).json({ user });
+  } catch (error) {
+    if (transactionOpen) {
+      await client.query("ROLLBACK").catch((rollbackError) => {
+        console.error("Error al revertir la desactivación de usuario:", rollbackError.message);
+      });
+    }
+    console.error("Error al desactivar usuario:", error.message);
+    return response.status(500).json({ error: "No se pudo desactivar el usuario." });
   } finally {
     client?.release();
   }

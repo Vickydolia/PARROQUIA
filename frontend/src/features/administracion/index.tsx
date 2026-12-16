@@ -1,4 +1,4 @@
-import { Pencil, RefreshCw, UserPlus, Users, X } from "lucide-react";
+import { Pencil, RefreshCw, Trash2, UserPlus, Users, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { apiFetch, setApiToken, type UserRole } from "../../lib/api";
 
@@ -21,7 +21,7 @@ function isManagedUser(value: unknown): value is ManagedUser {
     typeof user.username === "string" &&
     typeof user.displayName === "string" &&
     (typeof user.email === "string" || user.email === null) &&
-    (user.role === "administrador" || user.role === "operador" || user.role === "consulta") &&
+    (user.role === "parroco" || user.role === "administrador" || user.role === "secretaria") &&
     typeof user.active === "boolean" &&
     typeof user.createdAt === "string" &&
     (user.updatedAt === undefined || typeof user.updatedAt === "string")
@@ -29,9 +29,9 @@ function isManagedUser(value: unknown): value is ManagedUser {
 }
 
 const roleLabels: Record<UserRole, string> = {
+  parroco: "Párroco",
   administrador: "Administrador",
-  operador: "Operador",
-  consulta: "Consulta",
+  secretaria: "Secretaría",
 };
 
 function getErrorMessage(result: unknown, fallback: string) {
@@ -54,9 +54,9 @@ function formatDate(value: string) {
     : date.toLocaleString("es-HN", { dateStyle: "short", timeStyle: "short" });
 }
 
-function isAdministratorSession(
+function isParishPriestSession(
   value: unknown,
-): value is { token: string; user: { role: "administrador" } } {
+): value is { token: string; user: { role: "parroco" } } {
   return (
     !!value &&
     typeof value === "object" &&
@@ -67,7 +67,7 @@ function isAdministratorSession(
     !!value.user &&
     typeof value.user === "object" &&
     "role" in value.user &&
-    value.user.role === "administrador"
+    value.user.role === "parroco"
   );
 }
 
@@ -75,10 +75,12 @@ export default function Administration() {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [removingUserId, setRemovingUserId] = useState("");
   const [editingUser, setEditingUser] = useState<ManagedUser | null>(null);
   const [needsAuthorization, setNeedsAuthorization] = useState(false);
   const [authorizing, setAuthorizing] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [removalError, setRemovalError] = useState("");
   const [formError, setFormError] = useState("");
   const [authorizationError, setAuthorizationError] = useState("");
   const [success, setSuccess] = useState("");
@@ -88,7 +90,7 @@ export default function Administration() {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<UserRole>("operador");
+  const [role, setRole] = useState<UserRole>("secretaria");
   const [active, setActive] = useState(true);
 
   const loadUsers = useCallback(async () => {
@@ -133,7 +135,7 @@ export default function Administration() {
     setDisplayName("");
     setEmail("");
     setPassword("");
-    setRole("operador");
+    setRole("secretaria");
     setActive(true);
     setFormError("");
   };
@@ -170,8 +172,8 @@ export default function Administration() {
           getResponseError(response, result, "No se pudo autorizar la administración."),
         );
       }
-      if (!isAdministratorSession(result)) {
-        throw new Error("La cuenta debe tener rol de administrador.");
+      if (!isParishPriestSession(result)) {
+        throw new Error("La cuenta debe tener rol de párroco.");
       }
 
       setApiToken(result.token);
@@ -237,6 +239,34 @@ export default function Administration() {
     }
   };
 
+  const deactivateUser = async (user: ManagedUser) => {
+    const confirmed = window.confirm(
+      `¿Desactivar la cuenta "${user.username}"? Ya no podrá iniciar sesión. Su historial se conservará.`,
+    );
+    if (!confirmed) return;
+
+    setRemovingUserId(user.id);
+    setRemovalError("");
+    setSuccess("");
+    try {
+      const response = await apiFetch(`/usuarios/${encodeURIComponent(user.id)}`, {
+        method: "DELETE",
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        throw new Error(getResponseError(response, result, "No se pudo desactivar el usuario."));
+      }
+
+      if (editingUser?.id === user.id) resetForm();
+      setSuccess(`La cuenta "${user.username}" fue desactivada.`);
+      await loadUsers();
+    } catch (error) {
+      setRemovalError(error instanceof Error ? error.message : "No se pudo desactivar el usuario.");
+    } finally {
+      setRemovingUserId("");
+    }
+  };
+
   return (
     <section className="min-h-full bg-white px-5 py-6 text-[#002B5C] sm:px-10 lg:px-16">
       <div className="mx-auto max-w-6xl">
@@ -245,8 +275,9 @@ export default function Administration() {
         </p>
         <h1 className="mt-1 text-3xl font-bold">Usuarios</h1>
         <p className="mt-2 max-w-2xl text-sm text-slate-600">
-          Crea cuentas, consulta sus datos y actualiza sus permisos o estado. Las contraseñas se
-          protegen con un hash seguro y nunca se muestran en el listado.
+          Crea cuentas, consulta sus datos y actualiza sus permisos o estado. Las cuentas
+          desactivadas no pueden iniciar sesión; su historial se conserva para auditoría. Las
+          contraseñas se protegen con un hash seguro y nunca se muestran en el listado.
         </p>
 
         {needsAuthorization && (
@@ -256,8 +287,7 @@ export default function Administration() {
           >
             <h2 className="font-bold">Autorizar administración</h2>
             <p className="mt-2 text-sm text-slate-600">
-              Ingresa una cuenta administradora de la base de datos para consultar y gestionar
-              usuarios.
+              Ingresa una cuenta de párroco para consultar y gestionar usuarios.
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <label className="text-xs font-bold text-slate-600">
@@ -460,6 +490,14 @@ export default function Administration() {
                   <RefreshCw size={16} className={loadingUsers ? "animate-spin" : ""} />
                 </button>
               </div>
+              {removalError && (
+                <p
+                  className="mx-5 mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
+                  role="alert"
+                >
+                  {removalError}
+                </p>
+              )}
               {loadError ? (
                 <div className="p-5">
                   <p className="text-sm text-red-700" role="alert">
@@ -526,6 +564,18 @@ export default function Administration() {
                               <Pencil size={14} />
                               Editar
                             </button>
+                            {user.active && (
+                              <button
+                                type="button"
+                                onClick={() => void deactivateUser(user)}
+                                disabled={removingUserId === user.id}
+                                className="ml-1 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:cursor-wait disabled:opacity-50"
+                                aria-label={`Desactivar ${user.username}`}
+                              >
+                                <Trash2 size={14} />
+                                {removingUserId === user.id ? "Desactivando..." : "Desactivar"}
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ))}

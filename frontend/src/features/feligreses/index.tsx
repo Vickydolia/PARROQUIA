@@ -25,6 +25,13 @@ import { recordEvent, recordFieldChange } from "../../lib/events";
 import { apiFetch } from "../../lib/api";
 
 type Mode = "list" | "profile" | "edit" | "new";
+type SacramentRecordKind = "bautismo" | "comunion" | "confirmacion" | "matrimonio";
+type SacramentHistoryRecord = {
+  id: string;
+  tipo_sacramento: SacramentRecordKind;
+  fecha_evento: string;
+  lugar_evento: string | null;
+};
 
 type FeligresesProps = {
   mode: Mode;
@@ -32,6 +39,9 @@ type FeligresesProps = {
   onSaved: () => void;
   onDelete: () => void;
   onOpenCertificate: (kind: string) => void;
+  onEditSacrament: (id: string, kind: SacramentRecordKind, personId: string) => void;
+  onSelectPersonId: (personId: string) => void;
+  initialPersonId?: string | null;
 };
 
 const getCurrentDateTime = () => {
@@ -520,34 +530,43 @@ function ListView({
 }
 
 function HistoryTab({
+  loading,
+  records,
   onNavigate,
   onOpenCertificate,
+  onEditSacrament,
   person,
-}: Pick<FeligresesProps, "onNavigate" | "onOpenCertificate"> & {
+}: Pick<FeligresesProps, "onNavigate" | "onOpenCertificate" | "onEditSacrament"> & {
+  loading: boolean;
+  records: SacramentHistoryRecord[];
   person: (typeof parishioners)[number];
 }) {
   const sacramentDefinitions = [
     {
       kind: "bautismo",
       key: "bautismo",
+      sacramentKind: "bautismo",
       title: "Bautismo",
       icon: Baby,
     },
     {
       kind: "primera-comunion",
       key: "primeraComunion",
+      sacramentKind: "comunion",
       title: "Primera comunión",
       icon: Church,
     },
     {
       kind: "confirmacion",
       key: "confirmacion",
+      sacramentKind: "confirmacion",
       title: "Confirmación",
       icon: Cross,
     },
     {
       kind: "matrimonio",
       key: "matrimonio",
+      sacramentKind: "matrimonio",
       title: "Matrimonio",
       icon: HeartHandshake,
     },
@@ -555,16 +574,22 @@ function HistoryTab({
 
   const sacraments = sacramentDefinitions.map((item) => ({
     ...item,
-    date: person.sacraments[item.key].date,
-    registered: person.sacraments[item.key].registered,
+    record: records.find((record) => record.tipo_sacramento === item.sacramentKind) ?? null,
   }));
   return (
     <div>
       <h3 className="mb-5 text-[18px] font-bold text-[#002B5C]">Historial de sacramentos</h3>
+      {loading && (
+        <p role="status" className="mb-4 text-sm text-slate-500">
+          Consultando historial sacramental…
+        </p>
+      )}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         {sacraments.map((item, index) => {
           const Icon = item.icon;
           const blue = index % 2 === 0;
+          const record = item.record;
+          const registered = record !== null;
           return (
             <article
               key={item.kind}
@@ -582,27 +607,28 @@ function HistoryTab({
               <h4 className="mt-2 font-bold text-[#002B5C]">{item.title}</h4>
               <span
                 className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[9px] font-bold ${
-                  item.registered ? "bg-green-100 text-green-700" : "bg-slate-200 text-slate-500"
+                  registered ? "bg-green-100 text-green-700" : "bg-slate-200 text-slate-500"
                 }`}
               >
-                {item.registered && <Check size={10} />}{" "}
-                {item.registered ? "Registrado" : "No registrado"}
+                {registered && <Check size={10} />} {registered ? "Registrado" : "No registrado"}
               </span>
-              {item.registered ? (
+              {record ? (
                 <>
                   <dl className="my-3 text-left text-[10px] text-slate-500">
                     <div className="flex justify-between gap-2 border-b py-1">
                       <dt>Fecha</dt>
-                      <dd className="font-semibold text-[#002B5C]">{item.date}</dd>
+                      <dd className="font-semibold text-[#002B5C]">{record.fecha_evento}</dd>
                     </div>
                     <div className="flex justify-between gap-2 py-1">
                       <dt>Parroquia</dt>
-                      <dd className="text-right font-semibold text-[#002B5C]">San Juan Bautista</dd>
+                      <dd className="text-right font-semibold text-[#002B5C]">
+                        {record.lugar_evento || "Sin registrar"}
+                      </dd>
                     </div>
                   </dl>
                   <button
                     type="button"
-                    onClick={() => onOpenCertificate(item.kind)}
+                    onClick={() => onOpenCertificate(item.sacramentKind)}
                     className="text-[11px] font-bold text-[#0F5CA9] underline"
                   >
                     <FileText size={12} />
@@ -611,6 +637,7 @@ function HistoryTab({
 
                   <button
                     type="button"
+                    onClick={() => onEditSacrament(record.id, item.sacramentKind, person.id)}
                     className="flex items-center gap-1 rounded-lg border border-[#0F5CA9] px-3 py-2 text-[10px] font-bold text-[#002B5C]"
                   >
                     <Pencil size={12} />
@@ -635,13 +662,79 @@ function HistoryTab({
 }
 
 function ProfileView({
+  onEditSacrament,
   onNavigate,
   onOpenCertificate,
   person,
-}: Pick<FeligresesProps, "onNavigate" | "onOpenCertificate"> & {
+}: Pick<FeligresesProps, "onNavigate" | "onOpenCertificate" | "onEditSacrament"> & {
   person: (typeof parishioners)[number];
 }) {
   const [tab, setTab] = useState<"history" | "personal" | "notes">("history");
+  const [records, setRecords] = useState<SacramentHistoryRecord[]>([]);
+  const [loadingRecords, setLoadingRecords] = useState(true);
+  const [historyError, setHistoryError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadSacraments() {
+      setLoadingRecords(true);
+      setHistoryError("");
+      try {
+        const response = await apiFetch(`/feligreses/${encodeURIComponent(person.id)}/sacramentos`);
+        const result: unknown = await response.json();
+        if (!response.ok) {
+          throw new Error(
+            result &&
+              typeof result === "object" &&
+              "error" in result &&
+              typeof result.error === "string"
+              ? result.error
+              : "No se pudo consultar el historial.",
+          );
+        }
+        if (
+          !result ||
+          typeof result !== "object" ||
+          !("sacramentos" in result) ||
+          !Array.isArray(result.sacramentos)
+        ) {
+          throw new Error("La API devolvió un historial sacramental no válido.");
+        }
+        const validRecords = result.sacramentos.filter((record): record is SacramentHistoryRecord =>
+          Boolean(
+            record &&
+            typeof record === "object" &&
+            "id" in record &&
+            typeof record.id === "string" &&
+            "tipo_sacramento" in record &&
+            ["bautismo", "comunion", "confirmacion", "matrimonio"].includes(
+              String(record.tipo_sacramento),
+            ) &&
+            "fecha_evento" in record &&
+            typeof record.fecha_evento === "string" &&
+            "lugar_evento" in record &&
+            (typeof record.lugar_evento === "string" || record.lugar_evento === null),
+          ),
+        );
+        if (!cancelled) setRecords(validRecords);
+      } catch (error) {
+        if (!cancelled) {
+          setHistoryError(
+            error instanceof Error ? error.message : "No se pudo consultar el historial.",
+          );
+          setRecords([]);
+        }
+      } finally {
+        if (!cancelled) setLoadingRecords(false);
+      }
+    }
+
+    void loadSacraments();
+    return () => {
+      cancelled = true;
+    };
+  }, [person.id]);
+
   const tabs = [
     { key: "history", label: "Historial de sacramentos", icon: Church },
     { key: "personal", label: "Datos personales", icon: UserRound },
@@ -677,11 +770,21 @@ function ProfileView({
       </div>
       <article className="min-h-[315px] rounded-b-[24px] rounded-tr-[24px] border border-[#C6D4DF] bg-white/75 p-6 shadow-sm">
         {tab === "history" && (
-          <HistoryTab
-            onNavigate={onNavigate}
-            onOpenCertificate={onOpenCertificate}
-            person={person}
-          />
+          <>
+            {historyError && (
+              <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+                No se pudo cargar el historial sacramental: {historyError}
+              </p>
+            )}
+            <HistoryTab
+              loading={loadingRecords}
+              records={records}
+              onEditSacrament={onEditSacrament}
+              onNavigate={onNavigate}
+              onOpenCertificate={onOpenCertificate}
+              person={person}
+            />
+          </>
         )}
         {tab === "personal" && (
           <div>
@@ -997,7 +1100,16 @@ function FormView({
   );
 }
 
-function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: FeligresesProps) {
+function Feligreses({
+  mode,
+  onNavigate,
+  onSaved,
+  onDelete,
+  onOpenCertificate,
+  onEditSacrament,
+  onSelectPersonId,
+  initialPersonId,
+}: FeligresesProps) {
   const [parishionerData, setParishionerData] = useState<(typeof parishioners)[number][]>([]);
   const [observations, setObservations] = useState("");
   const [selectedPerson, setSelectedPerson] = useState<(typeof parishioners)[number] | null>(null);
@@ -1047,6 +1159,12 @@ function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: 
     };
   }, []);
 
+  useEffect(() => {
+    if (!initialPersonId) return;
+    const person = parishionerData.find((candidate) => candidate.id === initialPersonId);
+    if (person) setSelectedPerson(person);
+  }, [initialPersonId, parishionerData]);
+
   const handleSavePerson = (updatedPerson: (typeof parishioners)[number]) => {
     if (mode === "edit") {
       setParishionerData((current) =>
@@ -1079,17 +1197,31 @@ function Feligreses({ mode, onNavigate, onSaved, onDelete, onOpenCertificate }: 
             onNavigate={onNavigate}
             onDelete={onDelete}
             people={parishionerData}
-            onSelectPerson={setSelectedPerson}
+            onSelectPerson={(person) => {
+              setSelectedPerson(person);
+              onSelectPersonId(person.id);
+            }}
           />
         </>
       )}
-      {mode === "profile" && (
-        <ProfileView
-          onNavigate={onNavigate}
-          onOpenCertificate={onOpenCertificate}
-          person={selectedPerson ?? parishionerData[0]}
-        />
-      )}
+      {mode === "profile" &&
+        (selectedPerson || parishionerData[0] ? (
+          <ProfileView
+            onNavigate={onNavigate}
+            onOpenCertificate={onOpenCertificate}
+            onEditSacrament={onEditSacrament}
+            person={selectedPerson ?? parishionerData[0]}
+          />
+        ) : (
+          <p
+            role={loading ? "status" : "alert"}
+            className="rounded-xl bg-blue-50 px-4 py-3 text-sm"
+          >
+            {loading
+              ? "Cargando perfil del feligrés…"
+              : loadError || "No se encontró el feligrés seleccionado."}
+          </p>
+        ))}
       {(mode === "edit" || mode === "new") && (
         <FormView
           mode={mode}

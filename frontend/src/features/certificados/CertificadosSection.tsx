@@ -26,7 +26,13 @@ const ORDEN_CERTIFICADOS: CertificateKind[] = [
   "matrimonio",
 ];
 
-export default function CertificadosSection({ onBack }: { onBack: () => void }) {
+export default function CertificadosSection({
+  onBack,
+  showBack = true,
+}: {
+  onBack: () => void;
+  showBack?: boolean;
+}) {
   const [step, setStep] = useState<Step>("search");
   const [query, setQuery] = useState("");
   const [filtro, setFiltro] = useState<"dni" | "nombre" | "apellido">("nombre");
@@ -142,13 +148,15 @@ export default function CertificadosSection({ onBack }: { onBack: () => void }) 
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold text-[#002B5C] shadow-sm hover:bg-[#FEEB75]"
-        >
-          <ArrowLeft size={14} /> Inicio
-        </button>
+        {showBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold text-[#002B5C] shadow-sm hover:bg-[#FEEB75]"
+          >
+            <ArrowLeft size={14} /> Inicio
+          </button>
+        )}
       </div>
 
       {errorMsg && (

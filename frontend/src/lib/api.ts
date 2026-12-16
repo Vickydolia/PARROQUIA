@@ -3,7 +3,7 @@ export const API_URL = (
   (import.meta.env.DEV ? "/api" : "https://parroquia-backend-okg5.onrender.com")
 ).replace(/\/+$/, "");
 
-export type UserRole = "administrador" | "operador" | "consulta";
+export type UserRole = "parroco" | "administrador" | "secretaria";
 
 export type AuthUser = {
   id: string;

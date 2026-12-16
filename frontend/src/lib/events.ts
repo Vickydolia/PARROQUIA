@@ -9,6 +9,7 @@ export type AppEvent = {
   module: string;
   action: string;
   field?: string;
+  actor?: string;
 };
 
 const storageKey = "parroquia:eventos:v1";
@@ -39,7 +40,8 @@ function isAppEvent(value: unknown): value is AppEvent {
     (event.category === "activity" || event.category === "field" || event.category === "record") &&
     typeof event.module === "string" &&
     typeof event.action === "string" &&
-    (event.field === undefined || typeof event.field === "string")
+    (event.field === undefined || typeof event.field === "string") &&
+    (event.actor === undefined || typeof event.actor === "string")
   );
 }
 
@@ -97,7 +99,7 @@ export async function refreshAppEvents() {
     }
 
     const merged = new Map<string, AppEvent>();
-    for (const event of [...result.events, ...getAppEvents()]) {
+    for (const event of [...getAppEvents(), ...result.events]) {
       merged.set(event.id, event);
     }
     saveLocalEvents(

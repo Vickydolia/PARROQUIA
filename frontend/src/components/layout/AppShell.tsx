@@ -72,6 +72,23 @@ export default function AppShell({
 
   const displayName = user?.displayName || user?.username || "Administrador";
   const roleLabel = user?.role;
+  const roleName =
+    roleLabel === "parroco"
+      ? "Párroco"
+      : roleLabel === "administrador"
+        ? "Administrador"
+        : roleLabel === "secretaria"
+          ? "Secretaría"
+          : null;
+  const visibleNavigation =
+    roleLabel === "secretaria"
+      ? navigation.filter(({ id }) => id === "certificados")
+      : navigation.filter(({ id }) => {
+          if (roleLabel === "administrador") {
+            return id !== "administracion" && id !== "parroquias" && id !== "configuracion";
+          }
+          return true;
+        });
 
   return (
     <div className="min-h-screen bg-[#f3f6fb] text-[#002B5C]">
@@ -111,29 +128,33 @@ export default function AppShell({
         />
 
         <nav className="mt-5 space-y-1.5" aria-label="Navegación principal">
-          {navigation.slice(0, 2).map(({ id, label, icon: Icon }) => (
+          {visibleNavigation
+            .filter(({ id }) => id === "dashboard" || id === "feligreses-list")
+            .map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => navigate(id)}
+                className={`sidebar-link ${isNavActive(id) ? "sidebar-link-active" : ""}`}
+              >
+                <Icon size={18} />
+                <span>{label}</span>
+              </button>
+            ))}
+
+          {roleLabel !== "secretaria" && (
             <button
-              key={id}
-              onClick={() => navigate(id)}
-              className={`sidebar-link ${isNavActive(id) ? "sidebar-link-active" : ""}`}
+              onClick={() => setSacramentsOpen((open) => !open)}
+              className={`sidebar-link ${
+                activeView.startsWith("sacramento") ? "sidebar-link-active" : ""
+              }`}
             >
-              <Icon size={18} />
-              <span>{label}</span>
+              <BookOpen size={18} />
+              <span className="flex-1 text-left">Sacramentos</span>
+              <ChevronDown size={15} className={sacramentsOpen ? "rotate-180" : ""} />
             </button>
-          ))}
+          )}
 
-          <button
-            onClick={() => setSacramentsOpen((open) => !open)}
-            className={`sidebar-link ${
-              activeView.startsWith("sacramento") ? "sidebar-link-active" : ""
-            }`}
-          >
-            <BookOpen size={18} />
-            <span className="flex-1 text-left">Sacramentos</span>
-            <ChevronDown size={15} className={sacramentsOpen ? "rotate-180" : ""} />
-          </button>
-
-          {sacramentsOpen && (
+          {sacramentsOpen && roleLabel !== "secretaria" && (
             <div className="ml-7 space-y-1 border-l border-white/20 pl-3">
               {sacraments.map(([id, label]) => (
                 <button
@@ -151,9 +172,8 @@ export default function AppShell({
             </div>
           )}
 
-          {navigation
-            .slice(2)
-            .filter(({ id }) => id !== "administracion" || !roleLabel || roleLabel === "administrador")
+          {visibleNavigation
+            .filter(({ id }) => id !== "dashboard" && id !== "feligreses-list")
             .map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -200,9 +220,9 @@ export default function AppShell({
                       <p className="truncate text-xs font-bold text-[#002B5C]">
                         {displayName}
                       </p>
-                      {roleLabel && (
-                        <p className="text-[11px] capitalize text-slate-500">
-                          Rol: {roleLabel}
+                      {roleName && (
+                        <p className="text-[11px] text-slate-500">
+                          Rol: {roleName}
                         </p>
                       )}
                     </div>

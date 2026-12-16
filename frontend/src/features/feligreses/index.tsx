@@ -402,11 +402,10 @@ function ListView({
         </fieldset>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-collapse text-left text-[12px]">
+          <table className="w-full min-w-[680px] border-collapse text-left text-[12px]">
             <thead className="bg-[#002B5C] text-white">
               <tr>
                 {[
-                  "ID",
                   "Nombre completo",
                   "Número de identidad",
                   "Fecha de nacimiento",
@@ -428,7 +427,6 @@ function ListView({
                   key={person.id}
                   className="border-b border-[#9EC4E2] text-slate-600 hover:bg-[#EEF6FC]"
                 >
-                  <td className="px-4 py-3 text-center">{person.id}</td>
                   <td className="px-4 py-3 font-semibold text-[#002B5C]">
                     {person.names} {person.lastNames}
                   </td>
